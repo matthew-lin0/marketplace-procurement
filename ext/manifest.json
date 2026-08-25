@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Marketplace Eval Capture",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "Snapshots the listing in the active tab to a local eval dataset. Sends only to localhost.",
   "permissions": ["activeTab", "scripting"],
   "host_permissions": [
@@ -18,8 +18,8 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://www.facebook.com/marketplace/item/*", "https://*.craigslist.org/*"],
-      "js": ["content.js", "overlay.js"],
+      "matches": ["https://www.facebook.com/marketplace/*", "https://*.craigslist.org/*"],
+      "js": ["content.js", "overlay.js", "gridscan.js"],
       "run_at": "document_idle"
     }
   ]

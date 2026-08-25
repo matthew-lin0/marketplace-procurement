@@ -20,3 +20,9 @@ data/runs/
 # Re-measure with `npm run baseline` rather than trusting a committed value.
 data/cost-baseline.json
 data/sentiment-cache/
+
+# Personal browsing byproducts from the quick-analyze overlay and gridscan
+# tools — real listing titles/URLs, not the curated eval corpus. Same
+# reasoning as data/listings/: not ours to publish.
+data/gridscans/
+data/analyses/

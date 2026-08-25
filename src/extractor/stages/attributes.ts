@@ -77,6 +77,7 @@ export async function runAttributes(
             identify.model!,
             identify.generation,
             taxonomy,
+            `${snapshot.title}\n\n${snapshot.description}`,
           ),
           schema: AttributeSet,
           allowWebSearch: true,

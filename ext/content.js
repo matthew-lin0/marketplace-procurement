@@ -33,9 +33,32 @@
    *  images. role="dialog" is a stable accessibility landmark (unlike
    *  generated class names) that scopes to just the listing being viewed,
    *  when one is present; falls back to the whole page otherwise, so this is
-   *  a strict improvement with no new failure mode. */
+   *  a strict improvement with no new failure mode.
+   *
+   *  Confirmed via live DevTools inspection: Facebook keeps its notifications
+   *  panel permanently mounted in the DOM with role="dialog" even while
+   *  closed, rendering at 0x0 — and it can be the ONLY dialog-role element on
+   *  the page, so "pick the largest dialog" still picked it when it was the
+   *  sole candidate. Filtering to dialogs with actual rendered size fixes
+   *  that: a 0x0 element is definitionally not what the user is looking at,
+   *  regardless of what it turns out to be. */
   function contentRoot() {
-    return document.querySelector('[role="dialog"]') || document.body;
+    const dialogs = [...document.querySelectorAll('[role="dialog"]')].filter((d) => {
+      const r = d.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+    if (dialogs.length === 0) return document.body;
+    let best = dialogs[0];
+    let bestArea = 0;
+    for (const d of dialogs) {
+      const r = d.getBoundingClientRect();
+      const area = r.width * r.height;
+      if (area > bestArea) {
+        bestArea = area;
+        best = d;
+      }
+    }
+    return best;
   }
 
   function visibleText() {

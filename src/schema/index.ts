@@ -76,6 +76,14 @@ export const IdentifyCandidates = z.object({
 });
 export type IdentifyCandidates = z.infer<typeof IdentifyCandidates>;
 
+/** Quick-analyze-only synthesis: given everything already gathered (specs,
+ *  price context, concerns), what's the honest one-paragraph verdict — not a
+ *  fourth restatement of the spec list, the actual "so what". */
+export const AnalyzeSummary = z.object({
+  summary: z.string(),
+});
+export type AnalyzeSummary = z.infer<typeof AnalyzeSummary>;
+
 // --- T2 / T3: attributes and inclusions ------------------------------------
 
 export const AttributeSet = z.object({
@@ -273,6 +281,28 @@ export const CategoryKey = z.enum([
   'monitor',
 ]);
 export type CategoryKey = z.infer<typeof CategoryKey>;
+
+/** A search-grid card seen in passing (ext/gridscan.js) — title, price,
+ *  location, one thumbnail. Never opened, never human-confirmed, no photo
+ *  gallery. A free candidate pool for corpus comps, explicitly not the eval
+ *  corpus itself. */
+export const GridscanEntry = z.object({
+  id: z.string(),
+  title: z.string(),
+  priceUsd: z.number().nullable(),
+  /** Set when Facebook's own card shows "reduced from $X" — a real,
+   *  seller-set price drop, not an estimate. The gap between this and
+   *  priceUsd is a market-grounded signal for what a specific flaw costs,
+   *  once the listing is opened and the flaw is actually identified. */
+  originalPriceUsd: z.number().nullable(),
+  location: z.string().nullable(),
+  thumbnailUrl: z.string().nullable(),
+  sourceUrl: z.string(),
+  marketplace: Marketplace,
+  firstSeenAt: z.string(),
+  lastSeenAt: z.string(),
+});
+export type GridscanEntry = z.infer<typeof GridscanEntry>;
 
 /**
  * Split assignment.

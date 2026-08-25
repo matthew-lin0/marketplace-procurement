@@ -144,19 +144,33 @@ export function specLookupPrompt(
   model: string,
   generation: string | null,
   taxonomy: CategoryTaxonomy | null,
+  listingText: string,
 ): string {
   const keys = taxonomy?.attributes.map((a) => a.key).join(', ') ?? '(no taxonomy for this category — decide which attributes matter)';
 
-  return `Look up the manufacturer specifications for:
+  return `Look up specifications for:
   Brand: ${brand}
   Model: ${model}
   Generation: ${generation ?? 'unspecified'}
 
+The seller's own listing text:
+"""
+${listingText}
+"""
+
 Find the attributes that matter for a used-purchase decision. For this category
 those are: ${keys}
 
-Search for a manufacturer spec sheet or an authoritative product page. For each
-attribute you find:
+Check the listing text FIRST, before searching anything. If the seller directly
+states an attribute (e.g. the listing says "flat screen" and the attribute is
+whether it's flat or curved), that is a more reliable answer than a generic web
+search — the seller is describing THIS unit, not just the product line. Use it:
+set source="listing_text", evidence.quote to the exact sentence, evidence.url to
+null, and confidence high (this is a direct statement about the item, not an
+inference). Do not go search the web for something the listing already told you.
+
+For anything the listing does NOT state, search for a manufacturer spec sheet or
+an authoritative product page. For each attribute you find there:
 - Record the value exactly as the source states it.
 - Set source to "spec_lookup" and put the source URL in evidence.url.
 - Put the sentence you took it from in evidence.quote, verbatim.
@@ -423,4 +437,41 @@ Seller motivation: use only the timing data provided. Do not speculate about the
 seller's circumstances.
 
 Unknowns: what should the buyer resolve BEFORE making an offer at all?`;
+}
+
+// --- Quick-analyze summary --------------------------------------------------
+
+export function analyzeSummaryPrompt(
+  itemName: string,
+  specsBlock: string,
+  priceBlock: string,
+  concernsBlock: string,
+): string {
+  return `Item: ${itemName}
+
+${specsBlock}
+
+${priceBlock}
+
+${concernsBlock}
+
+Write a short, honest summary for someone deciding whether to buy this — not a
+restatement of the spec list above, the actual takeaway.
+
+Cover, in 2-3 sentences total:
+- What this item is actually good for, concretely (a use case, not a generic
+  "great for gaming" line — say what tier of use it suits and where it falls
+  short, if it does).
+- Whether the price seems reasonable given the specs, in general terms.
+
+The concerns listed above are shown to the buyer separately, in their own
+section, right below this summary — do not repeat their specific content here
+(don't restate "no cables" or "seller says untested" etc. again). You may
+reference in passing that open questions exist if that changes your take (e.g.
+"assuming it powers on as described"), but the specifics belong in that other
+section, not duplicated in both places.
+
+Do not invent anything not already established above. If confidence in the
+identification was low, say the summary is tentative rather than writing as if
+the specs are certain.`;
 }

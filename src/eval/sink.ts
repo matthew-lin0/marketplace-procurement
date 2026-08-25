@@ -5,14 +5,24 @@ import os from 'node:os';
 import path from 'node:path';
 import { MODELS, REPO_ROOT, SINK_PORT } from '../config.js';
 import { expandAliases } from '../capture/ablate.js';
-import { listingDir, saveSnapshot, sha256 } from '../capture/store.js';
-import type { CapturedImage, CategoryKey, ListingSnapshot, Marketplace, Split } from '../schema/index.js';
+import { listingDir, readGridscan, saveAnalysis, saveSnapshot, sha256, writeGridscan } from '../capture/store.js';
+import type {
+  Attribute,
+  CapturedImage,
+  CategoryKey,
+  IdentifyResult,
+  InclusionSet,
+  ListingSnapshot,
+  Marketplace,
+  Split,
+} from '../schema/index.js';
 import { CliClient } from '../extractor/client/cliClient.js';
-import { identifyCandidatesPrompt, SYSTEM_APPRAISER } from '../extractor/prompts.js';
-import { runAttributes } from '../extractor/stages/attributes.js';
+import type { ModelClient } from '../extractor/client/types.js';
+import { analyzeSummaryPrompt, identifyCandidatesPrompt, SYSTEM_APPRAISER } from '../extractor/prompts.js';
+import { runAttributes, runInclusions } from '../extractor/stages/attributes.js';
 import { runIdentify } from '../extractor/stages/identify.js';
 import { loadTaxonomy } from '../taxonomy/index.js';
-import { IdentifyCandidates } from '../schema/index.js';
+import { AnalyzeSummary, IdentifyCandidates } from '../schema/index.js';
 
 /**
  * Local receiver for the capture extension.
@@ -29,6 +39,60 @@ import { IdentifyCandidates } from '../schema/index.js';
  * rather than a flag on /snapshot because the two have nothing in common:
  * one builds the eval dataset, the other is an ephemeral product feature.
  */
+
+/** At or below this, a claim is worth double-checking with the seller before
+ *  it factors into an offer. */
+const LOW_CONFIDENCE_THRESHOLD = 0.5;
+
+/** A discount this steep sometimes just means a motivated seller, but
+ *  sometimes means an undisclosed problem — worth a second look either way. */
+const DISCOUNT_CONCERN_THRESHOLD_PCT = 50;
+
+type ConcernCategory = 'red_flag' | 'likely_broken' | 'from_description';
+
+interface Concern {
+  category: ConcernCategory;
+  text: string;
+}
+
+/** Mechanical phrase matching against the seller's own words, not a model
+ *  guessing — validated against real listing phrasing (both hits and
+ *  near-miss non-matches like "tested and working perfectly") before
+ *  landing. Deliberately limited to functional/value caveats, not routine
+ *  marketplace logistics ("cash only", "pickup only") that aren't actually
+ *  concerning. */
+const CAVEAT_PATTERNS: { re: RegExp; category: ConcernCategory; text: string }[] = [
+  {
+    re: /\b(cannot|can'?t|unable to|not able to) test\b|\buntested\b|\bnot tested\b/i,
+    category: 'likely_broken',
+    text: "Seller says it hasn't been tested — condition/function unverified",
+  },
+  {
+    re: /\b(doesn'?t|won'?t|does not|will not) (turn on|power on|boot)\b|\bnot working\b|\bnon.?working\b/i,
+    category: 'likely_broken',
+    text: 'Seller indicates it may not power on / work',
+  },
+  { re: /\bfor parts\b|\bparts only\b/i, category: 'likely_broken', text: 'Listed as for-parts — not guaranteed functional' },
+  { re: /\bas.?is\b/i, category: 'from_description', text: 'Seller states "as-is" — no guarantee it works as described' },
+  {
+    re: /\bno (cable|cables|cord|cords|charger|chargers|power cord|remote|box|accessories)\b/i,
+    category: 'from_description',
+    text: 'Some cables/accessories are NOT included',
+  },
+  { re: /\bno (returns|refunds)\b|\bfinal sale\b/i, category: 'from_description', text: 'No returns/refunds accepted' },
+  { re: /\bno warranty\b/i, category: 'from_description', text: 'No warranty' },
+];
+
+function findCaveats(text: string): Concern[] {
+  const seen = new Set<string>();
+  const hits: Concern[] = [];
+  for (const p of CAVEAT_PATTERNS) {
+    if (!p.re.test(text) || seen.has(p.text)) continue;
+    seen.add(p.text);
+    hits.push({ category: p.category, text: p.text });
+  }
+  return hits;
+}
 
 interface Payload {
   sourceUrl: string;
@@ -59,6 +123,22 @@ interface AnalyzePayload {
   images: { url: string; width: number | null; height: number | null }[];
 }
 
+interface GridscanItem {
+  id: string;
+  title: string;
+  priceUsd: number | null;
+  originalPriceUsd: number | null;
+  location: string | null;
+  thumbnailUrl: string | null;
+  sourceUrl: string;
+}
+
+interface GridscanPayload {
+  category: CategoryKey;
+  marketplace: Marketplace;
+  items: GridscanItem[];
+}
+
 const server = http.createServer(async (req, res) => {
   // Local-only tool; the extension is the only client.
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -87,16 +167,37 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'POST' && req.url?.startsWith('/analyze')) {
+    const started = Date.now();
     try {
       const body = await readBody(req);
       const payload = JSON.parse(body) as AnalyzePayload;
       const result = await handleAnalyze(payload);
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result));
+      const elapsedSec = Math.round((Date.now() - started) / 100) / 10;
+      const withTiming = { ...result, elapsedSec };
+
+      const listingId = /marketplace\/item\/(\d+)/.exec(payload.sourceUrl)?.[1] ?? `${Date.now()}`;
+      const savedPath = await saveAnalysis(payload.category, listingId, withTiming);
+
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(withTiming));
       console.log(
-        `analyzed ${payload.category}: ${result.identify?.abstained ? `abstained, ${result.candidates.length} candidate(s)` : `${result.identify?.brand ?? '?'} ${result.identify?.model ?? '?'}`}, ${result.attributes.length} attribute(s)`,
+        `analyzed ${payload.category} in ${elapsedSec}s: ${result.identify?.abstained ? `abstained, ${result.candidates.length} candidate(s)` : `${result.identify?.brand ?? '?'} ${result.identify?.model ?? '?'}`}, ${result.attributes.length} attribute(s) — saved to ${savedPath}`,
       );
     } catch (err) {
-      console.error('analyze failed:', err);
+      console.error(`analyze failed after ${((Date.now() - started) / 1000).toFixed(1)}s:`, err);
+      res.writeHead(500, { 'content-type': 'text/plain' }).end((err as Error).message);
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && req.url?.startsWith('/gridscan')) {
+    try {
+      const body = await readBody(req);
+      const payload = JSON.parse(body) as GridscanPayload;
+      const result = await handleGridscan(payload);
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result));
+      console.log(`gridscan ${payload.category}: +${result.added} new, ${result.updated} updated, ${result.total} total`);
+    } catch (err) {
+      console.error('gridscan failed:', err);
       res.writeHead(500, { 'content-type': 'text/plain' }).end((err as Error).message);
     }
     return;
@@ -136,6 +237,19 @@ async function handleAnalyze(payload: AnalyzePayload) {
   // source. T2/spec_lookup stays text-only — it's the expensive, multi-step
   // web-research call, and once T1 has a real model name, the manufacturer
   // page is a better source for specs than a casual listing photo anyway.
+  // A gridscan may already know this exact listing had a real, seller-set
+  // price drop (Facebook's own "reduced from $X" card label — not an
+  // estimate). If so, and we have photos, ask T3 what's actually visibly
+  // wrong with it — a real discount matched to a real visible flaw is much
+  // stronger grounding than any comp or spec-lookup price, because it's the
+  // market answering "what does THIS specific flaw cost" directly.
+  const listingIdMatch = /marketplace\/item\/(\d+)/.exec(payload.sourceUrl);
+  const knownDrop = listingIdMatch
+    ? (await readGridscan(payload.category)).find(
+        (g) => g.id === listingIdMatch[1] && g.originalPriceUsd !== null,
+      )
+    : undefined;
+
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'marketplace-analyze-'));
   try {
     const imagePaths = await downloadTempImages(payload.images.slice(0, 4), tempDir);
@@ -148,8 +262,15 @@ async function handleAnalyze(payload: AnalyzePayload) {
       useNameplateZoom: false,
     });
 
+    // Opus, not Haiku, unlike the rest of this flow: spec_lookup is a
+    // multi-step "search, read, decide if the source is good enough" task,
+    // and Haiku was measurably shallower at it — the same real model, an
+    // ASUS VG249Q1A, returned only 2 attributes on one Haiku run and 11 on
+    // another, same category, same taxonomy. Costs more per click; worth it
+    // since a spec_lookup miss here means "silently asked the seller
+    // something the web already knew," not just a slower result.
     const attributesOut = await runAttributes(client, snapshot, taxonomy, identifyOut.result, [], {
-      model: MODELS.triage,
+      model: MODELS.full,
       includeVisualTells: true,
       useSpecLookup: true,
     });
@@ -196,18 +317,183 @@ async function handleAnalyze(payload: AnalyzePayload) {
         mattersBecause: taxonomy?.attributes.find((t) => t.key === a.key)?.mattersBecause ?? null,
       })) ?? [];
 
+    // Questions worth actually sending — fully mechanical, not the model's
+    // own questionsForSeller list. That list was a real source of the exact
+    // redundancy problem this was rewritten to fix: it's the model
+    // self-reporting what IT thinks it couldn't determine, generated in the
+    // same pass as the attributes list, with no guarantee the two stay
+    // consistent with each other. Checking every taxonomy attribute directly
+    // against what was actually found (missing OR low-confidence) can't
+    // drift out of sync with itself the way asking the model twice can.
+    // Computed early (only needs the raw listing text) specifically so the
+    // question list below can be checked against it — asking "can you power
+    // it on and show me X" when the seller already disclosed it can't be
+    // tested/doesn't power on is asking for the exact thing they said they
+    // can't do.
+    const caveats = findCaveats(`${payload.description} ${payload.renderedText}`);
+    const cannotPowerOn = caveats.some((c) => c.category === 'likely_broken');
+    // The mirror case: the seller already specifically addressed dead
+    // pixels/burn-in themselves ("no dead pixels", "checked for dead
+    // pixels"), not just a generic "tested and working" — generic testing
+    // claims don't rule out dead pixels specifically (a monitor can power on
+    // fine and still have one), so only THIS specific confirmation counts.
+    const deadPixelsAddressed = /\bno dead pixels?\b|\bdead[- ]pixel[- ]free\b|\bfree of dead pixels?\b|\bno burn[- ]?in\b|\bchecked for dead pixels?\b/i.test(
+      `${payload.description} ${payload.renderedText}`,
+    );
+
+    const foundByKey = new Map(attributesWithContext.map((a) => [a.key, a]));
+    const sellerQuestions = new Set<string>();
+    for (const t of taxonomy?.attributes ?? []) {
+      const found = foundByKey.get(t.key);
+      if (found && found.confidence > LOW_CONFIDENCE_THRESHOLD) continue; // confidently answered — already shown above, don't ask again
+      if (cannotPowerOn && /powered on/i.test(t.askSeller)) continue; // contradicts an already-detected "can't test it" caveat
+      if (t.key === 'dead_pixels_and_burn_in' && deadPixelsAddressed) continue; // seller already answered this specific one
+      sellerQuestions.add(t.askSeller);
+    }
+    if (
+      identifyOut.result &&
+      !identifyOut.result.abstained &&
+      identifyOut.result.confidence <= LOW_CONFIDENCE_THRESHOLD
+    ) {
+      sellerQuestions.add(
+        `I think this might be a ${identifyOut.result.brand ?? '?'} ${identifyOut.result.model ?? '?'}, but I'm not fully sure from the photos — could you confirm the exact model, or send a clear photo of any model number/nameplate?`,
+      );
+    }
+
+    let priceDrop: { originalPriceUsd: number; currentPriceUsd: number; discountUsd: number; discountPct: number } | null = null;
+    let flaws: InclusionSet['inclusions'] = [];
+    let estimatedFlawTotalUsd: number | null = null;
+
+    if (knownDrop && knownDrop.originalPriceUsd !== null && imagePaths.length > 0) {
+      const currentPriceUsd = snapshot.priceUsd ?? knownDrop.priceUsd ?? knownDrop.originalPriceUsd;
+      const discountUsd = knownDrop.originalPriceUsd - currentPriceUsd;
+      priceDrop = {
+        originalPriceUsd: knownDrop.originalPriceUsd,
+        currentPriceUsd,
+        discountUsd,
+        discountPct: Math.round((discountUsd / knownDrop.originalPriceUsd) * 1000) / 10,
+      };
+
+      const inclusionsOut = await runInclusions(client, snapshot, imagePaths, MODELS.triage);
+      flaws = inclusionsOut.inclusions?.inclusions ?? [];
+      // Mechanical sum, not model-stated: T3 estimates value per flaw
+      // independently of the known discount, so comparing the two totals is
+      // a real check on whether the visible flaws actually explain the
+      // price drop rather than trusting either number alone.
+      const priced = flaws.filter((f) => f.estimatedValueUsd !== null);
+      estimatedFlawTotalUsd =
+        priced.length > 0 ? priced.reduce((sum, f) => sum + (f.estimatedValueUsd ?? 0), 0) : null;
+    }
+
+    // Worth flagging before you offer, not buried in the specs. Two sources,
+    // both mechanical: how steep a known discount is, and what the seller
+    // actually wrote — never a model's judgment call about what "concerning"
+    // means.
+    const concerns: Concern[] = [];
+    if (priceDrop && priceDrop.discountPct >= DISCOUNT_CONCERN_THRESHOLD_PCT) {
+      concerns.push({
+        category: 'red_flag',
+        text: `Price dropped ${priceDrop.discountPct}% from $${priceDrop.originalPriceUsd} — a discount this steep sometimes reflects a problem beyond what's visible in photos.`,
+      });
+    }
+    if (discountFromNewPct !== null && discountFromNewPct >= DISCOUNT_CONCERN_THRESHOLD_PCT) {
+      concerns.push({
+        category: 'red_flag',
+        text: `Asking price is ${discountFromNewPct}% below current new retail (~$${newPriceUsd}) — worth asking why before assuming it's just a good deal.`,
+      });
+    }
+    concerns.push(...caveats);
+
+    const summary = await buildSummary(client, identifyOut.result, attributesWithContext, snapshot.priceUsd, concerns);
+
     return {
       identify: identifyOut.result,
       attributes: attributesWithContext,
+      priceDrop,
+      flaws,
+      estimatedFlawTotalUsd,
       candidates: candidates?.candidates ?? [],
       newPriceUsd,
       discountFromNewPct,
+      sellerQuestions: [...sellerQuestions],
+      concerns,
+      summary,
     };
   } finally {
     // Ephemeral by design — nothing from a quick-analyze click belongs on
     // disk once the request is done.
     await fs.rm(tempDir, { recursive: true, force: true });
   }
+}
+
+/** The one genuinely synthetic step in quick-analyze: "what's this actually
+ *  good for, and what's the honest take" isn't something you can compute
+ *  from the gathered facts, it needs real reasoning over them. Cheap and
+ *  text-only — everything it needs was already gathered, no new search. */
+async function buildSummary(
+  client: ModelClient,
+  identify: IdentifyResult | null,
+  attributes: (Attribute & { mattersBecause: string | null })[],
+  priceUsd: number | null,
+  concerns: Concern[],
+): Promise<string | null> {
+  if (!identify || identify.abstained) return null;
+
+  const itemName = `${identify.brand ?? '?'} ${identify.model ?? '?'}${
+    identify.confidence < 0.75 ? ' (tentative ID, not fully confident)' : ''
+  }`;
+  const specsBlock =
+    attributes.length > 0
+      ? `Known specs:\n${attributes.map((a) => `- ${a.key}: ${a.value}`).join('\n')}`
+      : 'No specs recovered.';
+  const priceBlock = priceUsd !== null ? `Asking price: $${priceUsd}` : 'Asking price: not stated';
+  const concernsBlock =
+    concerns.length > 0
+      ? `Concerns already identified:\n${concerns.map((c) => `- ${c.text}`).join('\n')}`
+      : 'No concerns identified.';
+
+  const res = await client.run<AnalyzeSummary>({
+    stage: 't2.analyze_summary',
+    model: MODELS.triage,
+    system: SYSTEM_APPRAISER,
+    prompt: analyzeSummaryPrompt(itemName, specsBlock, priceBlock, concernsBlock),
+    schema: AnalyzeSummary,
+  });
+
+  return res.parsed?.summary ?? null;
+}
+
+/** Merges passively-scanned search-grid cards (title/price/location/one
+ *  thumbnail, no model call) into data/gridscans/<category>.json — a free
+ *  candidate pool for `npm run comps`, kept separate from the eval corpus:
+ *  these were never opened, never confirmed by a human, and have no full
+ *  photo gallery. */
+async function handleGridscan(payload: GridscanPayload): Promise<{
+  added: number;
+  updated: number;
+  total: number;
+}> {
+  const existing = await readGridscan(payload.category);
+  const byId = new Map(existing.map((e) => [e.id, e]));
+  const now = new Date().toISOString();
+  let added = 0;
+  let updated = 0;
+
+  for (const item of payload.items) {
+    const prior = byId.get(item.id);
+    if (prior) {
+      updated++;
+      byId.set(item.id, { ...prior, ...item, lastSeenAt: now });
+    } else {
+      added++;
+      byId.set(item.id, { ...item, marketplace: payload.marketplace, firstSeenAt: now, lastSeenAt: now });
+    }
+  }
+
+  const merged = [...byId.values()];
+  await writeGridscan(payload.category, merged);
+
+  return { added, updated, total: merged.length };
 }
 
 /** First dollar-like number in a spec_lookup value string ("$329.99",
