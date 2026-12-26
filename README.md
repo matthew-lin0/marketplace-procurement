@@ -50,8 +50,12 @@ every rating can be explained and can change instantly when better prices arrive
 
 - Sold prices count most. Asking prices are marked down, because the ones still
   listed are the ones nobody took.
-- A price is dropped if its page was never actually retrieved, and counts for less
-  if the figure was not on it.
+- Two price searches run side by side and are combined, because each finds a
+  different handful of prices.
+- A price is dropped if its page was never actually retrieved, and only used as a
+  last resort if the figure was not on it.
+- Nothing is called a buy when actual sales were lower than the asking prices, or
+  when there are no actual sales and the other evidence is thin.
 - With fewer than three used prices it falls back to a share of the new price and
   says its confidence is low. With nothing to go on, it says so.
 - $0, $1 and $1,234 are treated as "make an offer", not as bargains.

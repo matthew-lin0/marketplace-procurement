@@ -46,6 +46,9 @@ export const PRICE_KIND: Record<PriceKind, { toMarket: number; weight: number }>
 };
 
 export const CLOSE_MATCH_WEIGHT = 0.5;
+/** Each search finds a different handful of prices, so two run side by side and
+ *  their results are combined. */
+export const RESEARCH_RUNS = 2;
 /** A price the web step reported that never appeared in what it retrieved. */
 export const UNSEEN_PRICE_WEIGHT = 0.4;
 
@@ -72,6 +75,8 @@ export const MIN_CONFIDENCE_FOR_LEVEL = 0.2;
 /** Below this we will not call it a buy. Wrongly encouraging a purchase costs
  *  more than wrongly calling a price fair, so this bar is higher. */
 export const MIN_CONFIDENCE_FOR_BUY = 0.3;
+/** With no actual sales behind it, a buy rating needs at least this much. */
+export const MIN_CONFIDENCE_FOR_BUY_WITHOUT_SALES = 0.5;
 /** Below this the price alone cannot earn either end of the scale: "great"
  *  becomes "good" and "don't buy" becomes "overpriced". */
 export const MIN_CONFIDENCE_FOR_EXTREMES = 0.5;

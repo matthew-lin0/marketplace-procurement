@@ -1,6 +1,7 @@
 import {
   LEVEL_MAX_RATIO,
   MIN_CONFIDENCE_FOR_BUY,
+  MIN_CONFIDENCE_FOR_BUY_WITHOUT_SALES,
   MIN_CONFIDENCE_FOR_EXTREMES,
   MIN_CONFIDENCE_FOR_LEVEL,
   TOO_CHEAP_RATIO,
@@ -205,8 +206,14 @@ export function decide(
       if (level === 'great_buy') level = 'good_buy';
       if (level === 'dont_buy') level = 'overpriced';
     }
-    const needed = level === 'good_buy' ? MIN_CONFIDENCE_FOR_BUY : MIN_CONFIDENCE_FOR_LEVEL;
-    if (confidence < needed) level = 'unsure';
+    const isBuy = level === 'great_buy' || level === 'good_buy';
+    if (isBuy && fair.soldCount === 0 && confidence < MIN_CONFIDENCE_FOR_BUY_WITHOUT_SALES) {
+      level = 'unsure';
+      reasons.push(
+        'It is cheaper than what others are asking, but there are no actual sales to confirm it is a deal. Adding eBay sold prices can settle it.',
+      );
+    }
+    if (confidence < (isBuy ? MIN_CONFIDENCE_FOR_BUY : MIN_CONFIDENCE_FOR_LEVEL)) level = 'unsure';
   }
 
   if (listing.marketplace === 'ebay' && listing.shippingUsd === null) {

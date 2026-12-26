@@ -72,7 +72,7 @@ Rules:
 - kind is "sold" only if the source gives the price the item sold for. A listing that ended, sold out or is marked sold but only shows its last asking price is "asking". Leave out auctions that are still running.
 - Leave out broken units and units with missing parts, such as no battery or drive, unless the item above is for parts.
 - match is "exact" for the same model and price-relevant variant, "close" for a neighbouring year, size or storage. If the item above has an unknown year, size, memory or storage that would change its price, every match is "close". Leave out anything further away, and leave out accessories, parts and bundles.
-- priceUsd is a single number for one unit. For a range, use the middle. Include shipping if the page shows it.
+- priceUsd is a single number for one unit. For a range, use its low end, so the figure can be found on the page. Include shipping if the page shows it.
 - condition is null if the source does not say.
 - marketNote: one sentence on anything a buyer should know about this item's market, such as a newer model pushing prices down. Use an empty string if there is nothing useful.
 

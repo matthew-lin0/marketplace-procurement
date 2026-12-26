@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { findCaveats } from '../src/deal/caveats.js';
 import {
   addSoldItems,
-  checkResearch,
+  checkResearch, mergeResearch,
   evaluate,
   guessChecklist,
   newEvaluation,
@@ -199,6 +199,18 @@ describe('verdict', () => {
     expect(v.reasons.join(' ')).toMatch(/actual sales were nearer \$700/);
   });
 
+  it('does not call it a buy on thin evidence with no actual sales', () => {
+    const asking = [1500, 1500, 1600, 1600].map((p) => price(p, { kind: 'asking', match: 'close' }));
+    const v = decide(listing({ priceUsd: 900 }), assessment(), asking, null, []);
+    expect(v.level).toBe('unsure');
+    expect(v.reasons.join(' ')).toMatch(/no actual sales/);
+  });
+
+  it('leaves out unconfirmed figures when there are enough others', () => {
+    const v = decide(listing(), assessment(), [...market, price(1100, { priceSeen: false })], null, []);
+    expect(v.fairValue!.usedIndexes).not.toContain(6);
+  });
+
   it('ignores what broken units sold for', () => {
     const broken = { ...price(500), condition: 'parts' as const };
     const v = decide(listing(), assessment(), [...market, broken], null, []);
@@ -272,6 +284,28 @@ describe('research checks', () => {
     const bad = found();
     bad.prices[0]!.url = 'javascript:alert(1)';
     expect(checkResearch(bad, undefined).prices).toHaveLength(2);
+  });
+});
+
+describe('combining searches', () => {
+  const run = (...prices: PricePoint[]) => ({ prices, newPrice: null, dropped: 0 });
+  const item = 'https://www.ebay.com/itm/123';
+  const guide = 'https://guide.example/x';
+
+  it('counts one listing once, and not as a sale if the searches disagree', () => {
+    const r = mergeResearch([
+      run(price(69, { url: `${item}?a=1` })),
+      run(price(75, { url: item, kind: 'asking' })),
+    ]);
+    expect(r.prices.map((p) => p.kind)).toEqual(['asking']);
+  });
+
+  it('keeps different sales listed on one tracker page', () => {
+    const r = mergeResearch([
+      run(price(80, { url: guide }), price(90, { url: guide })),
+      run(price(90, { url: guide }), price(110, { url: guide })),
+    ]);
+    expect(r.prices.map((p) => p.priceUsd)).toEqual([80, 90, 110]);
   });
 });
 

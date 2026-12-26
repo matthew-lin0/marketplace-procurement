@@ -73,6 +73,10 @@ export function estimateFairValue(
     .filter((p) => p.priceUsd > 0 && (p.condition !== 'parts' || condition === 'parts'))
     .map((p) => normalize(p, condition));
 
+  // Figures nobody can point to on a page only count when there is little else.
+  const confirmed = items.filter((i) => i.point.priceSeen !== false);
+  if (confirmed.length >= MIN_PRICE_POINTS) items = confirmed;
+
   // Accessories, bundles and wrong models are the usual source of wild values.
   if (items.length >= 4) {
     const mid = weightedQuantile(items, 0.5);

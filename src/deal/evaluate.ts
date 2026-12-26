@@ -2,7 +2,7 @@ import type { InlineImage, ModelClient } from '../extractor/client/types.js';
 import { loadTaxonomy } from '../taxonomy/index.js';
 import type { CategoryKey } from '../schema/index.js';
 import { findCaveats } from './caveats.js';
-import { DEAL_MODELS, type ConditionTier } from './config.js';
+import { DEAL_MODELS, RESEARCH_RUNS, type ConditionTier } from './config.js';
 import { assessPrompt, describeItem, matchPrompt, researchPrompt, SYSTEM_DEAL } from './prompts.js';
 import {
   Assessment,
@@ -94,6 +94,41 @@ export function checkResearch(
       ? found.newPrice
       : null;
   return { prices, newPrice, dropped: found.prices.length - prices.length };
+}
+
+/** One listing has one price, so its page identifies it. A guide or tracker page
+ *  can hold many, so there the price is part of the identity too. */
+function priceKey(p: PricePoint): string {
+  const url = comparableUrl(p.url) ?? p.url;
+  return /\/itm\/|\/marketplace\/item\//.test(url) ? url : `${url} ${Math.round(p.priceUsd)}`;
+}
+
+/** Combines several searches, counting each price once. */
+export function mergeResearch(
+  runs: ReturnType<typeof checkResearch>[],
+): ReturnType<typeof checkResearch> {
+  const byKey = new Map<string, PricePoint>();
+  for (const p of runs.flatMap((r) => r.prices)) {
+    const had = byKey.get(priceKey(p));
+    if (!had) {
+      byKey.set(priceKey(p), p);
+      continue;
+    }
+    byKey.set(priceKey(p), {
+      ...had,
+      // If the searches disagree on whether it sold, do not count it as a sale.
+      kind: had.kind === 'sold' ? p.kind : had.kind,
+      match: had.match === 'exact' ? p.match : had.match,
+      condition: had.condition ?? p.condition,
+      priceSeen: had.priceSeen || p.priceSeen,
+    });
+  }
+  const newPrices = runs.flatMap((r) => (r.newPrice ? [r.newPrice] : []));
+  return {
+    prices: [...byKey.values()],
+    newPrice: newPrices.sort((x, y) => x.priceUsd - y.priceUsd)[0] ?? null,
+    dropped: runs.reduce((n, r) => n + r.dropped, 0),
+  };
 }
 
 /** eBay's own condition label, as shown on a result. */
@@ -201,7 +236,7 @@ export async function evaluate(e: Evaluation, deps: Deps): Promise<Evaluation> {
     update();
 
     const nearby = shortlist(a, await deps.seenCards(), listing.listingId);
-    const [research, matches] = await Promise.allSettled([
+    const search = () =>
       deps.client.run<PriceResearch>({
         stage: 'deal.research',
         model: DEAL_MODELS.research,
@@ -210,15 +245,22 @@ export async function evaluate(e: Evaluation, deps: Deps): Promise<Evaluation> {
         schema: PriceResearch,
         allowWebSearch: true,
         effort: 'low',
-      }),
-      matchTitles(deps.client, a, nearby.map((c) => c.title)),
+      });
+    const [searches, [matches]] = await Promise.all([
+      Promise.allSettled(Array.from({ length: RESEARCH_RUNS }, search)),
+      Promise.allSettled([matchTitles(deps.client, a, nearby.map((c) => c.title))]),
     ]);
+    const found = searches.flatMap((s) =>
+      s.status === 'fulfilled' && s.value.parsed
+        ? [{ parsed: s.value.parsed, webText: s.value.webText }]
+        : [],
+    );
 
-    if (research.status === 'fulfilled' && research.value.parsed) {
-      const checked = checkResearch(research.value.parsed, research.value.webText);
+    if (found.length > 0) {
+      const checked = mergeResearch(found.map((f) => checkResearch(f.parsed, f.webText)));
       e.prices.push(...checked.prices);
       e.newPrice = checked.newPrice;
-      e.marketNote = research.value.parsed.marketNote || null;
+      e.marketNote = found.map((f) => f.parsed.marketNote).find(Boolean) ?? null;
       if (checked.dropped > 0) {
         e.notes.push(
           `Ignored ${checked.dropped} price${checked.dropped === 1 ? '' : 's'} with no source to back ${checked.dropped === 1 ? 'it' : 'them'} up.`,
