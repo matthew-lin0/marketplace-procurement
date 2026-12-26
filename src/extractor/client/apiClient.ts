@@ -42,6 +42,12 @@ export class ApiClient implements ModelClient {
         },
       });
     }
+    for (const img of req.images ?? []) {
+      content.push({
+        type: 'image',
+        source: { type: 'base64', media_type: img.mediaType, data: img.base64 },
+      });
+    }
     content.push({ type: 'text', text: req.prompt });
 
     const params: Anthropic.MessageCreateParamsNonStreaming = {
@@ -51,9 +57,12 @@ export class ApiClient implements ModelClient {
       messages: [{ role: 'user', content }],
     };
 
-    if (req.schema) {
+    if (req.schema || req.effort) {
       params.output_config = {
-        format: { type: 'json_schema', schema: toWireSchema(req.schema) },
+        ...(req.effort ? { effort: req.effort } : {}),
+        ...(req.schema
+          ? { format: { type: 'json_schema' as const, schema: toWireSchema(req.schema) } }
+          : {}),
       };
     }
     if (req.allowWebSearch) {
@@ -70,6 +79,14 @@ export class ApiClient implements ModelClient {
         `stage ${req.stage}: API error ${e.status}: ${e.message}`,
         req.stage,
         retryable,
+      );
+    }
+
+    if (response.stop_reason !== 'end_turn' && response.stop_reason !== 'stop_sequence') {
+      throw new ModelCallError(
+        `stage ${req.stage}: the model stopped early (${response.stop_reason})`,
+        req.stage,
+        response.stop_reason !== 'refusal',
       );
     }
 

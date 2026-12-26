@@ -1,6 +1,11 @@
 import type { z } from 'zod';
 import type { UsageRecord } from '../../schema/index.js';
 
+export interface InlineImage {
+  mediaType: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp';
+  base64: string;
+}
+
 export interface ModelRequest {
   /** Names the pipeline stage, for usage attribution in the report. */
   stage: string;
@@ -10,6 +15,10 @@ export interface ModelRequest {
   /** Absolute paths to images. The CLI backend passes these as file paths for
    *  the Read tool; the API backend base64-encodes them. */
   imagePaths?: string[];
+  /** Images already in memory. Sent inside the message, so the model needs no
+   *  file access. Used by the shipping deal checker. */
+  images?: InlineImage[];
+  effort?: 'low' | 'medium' | 'high';
   /** When set, the response is validated against this schema and the parsed
    *  object is returned. */
   schema?: z.ZodType;
@@ -22,6 +31,9 @@ export interface ModelResponse<T = unknown> {
   parsed: T | null;
   text: string;
   usage: UsageRecord;
+  /** Raw text of everything web tools returned, for checking that a cited URL
+   *  or price was really there. Undefined when the backend cannot supply it. */
+  webText?: string;
 }
 
 /**

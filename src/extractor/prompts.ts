@@ -85,41 +85,6 @@ retrieved for the wrong model look credible while being irrelevant.
 Report confidence as your honest probability that the exact model is correct.`;
 }
 
-/** Fallback for the quick-analyze overlay when identifyPrompt's result
- *  abstained. Different framing on purpose: identifyPrompt asks "what is
- *  this, or admit you don't know"; this asks "list the plausible options" —
- *  a genuinely different, easier task, not a trick to extract a guess from a
- *  model that already declined to commit to one. */
-export function identifyCandidatesPrompt(
-  snapshot: ListingSnapshot,
-  taxonomy: CategoryTaxonomy | null,
-  family: string | null,
-): string {
-  const tax = renderTaxonomyForPrompt(taxonomy, { includeVisualTells: false });
-
-  return `${listingContext(snapshot)}
-
-${tax ? `${tax}\n` : ''}
-A prior attempt to identify the exact brand and model of the item in this
-listing came back inconclusive${family ? ` (best guess at category: "${family}")` : ''}.
-
-List up to 3 specific brand+model combinations that are PLAUSIBLE matches given
-the listing text — real, existing products you have genuine reason to think
-could be this one, not an arbitrary sample of popular items in this category.
-
-For each candidate:
-- Give your honest confidence that THIS SPECIFIC candidate is correct. These
-  should typically be low-to-moderate (this is a list of live possibilities,
-  not near-certainties — if you were confident, this wouldn't be a fallback
-  case at all).
-- State the reasoning: what in the listing text points toward this particular
-  model, and what would need to be true for it to be wrong.
-
-Return fewer than 3, or zero, if you cannot name that many genuine candidates.
-An empty list is correct when nothing in the text points toward specific
-products at all — do not pad the list with generic guesses.`;
-}
-
 // --- Crop-and-zoom ---------------------------------------------------------
 
 export function nameplateLocatePrompt(snapshot: ListingSnapshot): string {
@@ -437,41 +402,4 @@ Seller motivation: use only the timing data provided. Do not speculate about the
 seller's circumstances.
 
 Unknowns: what should the buyer resolve BEFORE making an offer at all?`;
-}
-
-// --- Quick-analyze summary --------------------------------------------------
-
-export function analyzeSummaryPrompt(
-  itemName: string,
-  specsBlock: string,
-  priceBlock: string,
-  concernsBlock: string,
-): string {
-  return `Item: ${itemName}
-
-${specsBlock}
-
-${priceBlock}
-
-${concernsBlock}
-
-Write a short, honest summary for someone deciding whether to buy this — not a
-restatement of the spec list above, the actual takeaway.
-
-Cover, in 2-3 sentences total:
-- What this item is actually good for, concretely (a use case, not a generic
-  "great for gaming" line — say what tier of use it suits and where it falls
-  short, if it does).
-- Whether the price seems reasonable given the specs, in general terms.
-
-The concerns listed above are shown to the buyer separately, in their own
-section, right below this summary — do not repeat their specific content here
-(don't restate "no cables" or "seller says untested" etc. again). You may
-reference in passing that open questions exist if that changes your take (e.g.
-"assuming it powers on as described"), but the specifics belong in that other
-section, not duplicated in both places.
-
-Do not invent anything not already established above. If confidence in the
-identification was low, say the summary is tentative rather than writing as if
-the specs are certain.`;
 }

@@ -1,0 +1,39 @@
+category: phone
+communities:
+  - reddit.com/r/iphone
+  - reddit.com/r/Android
+  - swappa.com
+attributes:
+  - key: exact_model_and_storage
+    mattersBecause: >-
+      Neighbouring models look nearly identical and differ by hundreds of dollars,
+      and storage alone can move the price by $50-150.
+    visualTells: >-
+      Count the cameras and check their layout, the frame finish, and whether there
+      is a notch or a pill cutout. A Settings > General > About photo settles it.
+    askSeller: What is the exact model and storage size? A photo of the About screen would be great.
+    decisionWeight: high
+  - key: account_and_carrier_lock
+    mattersBecause: >-
+      A phone still tied to someone's iCloud or Google account is worth parts value
+      only. A carrier-locked phone is worth noticeably less than an unlocked one,
+      and an unpaid balance can get it blacklisted later.
+    visualTells: >-
+      Only visible if a photo shows an activation screen. Photos of a phone that is
+      switched off are a mild negative sign.
+    askSeller: Is it signed out of iCloud or Google, fully paid off, and unlocked for any carrier?
+    decisionWeight: high
+  - key: battery_health
+    mattersBecause: A worn battery costs $50-120 to replace and is the most common hidden cost.
+    visualTells: Shown as a percentage in Settings. Never visible from outside unless it is swollen.
+    askSeller: What is the battery health percentage?
+    decisionWeight: medium
+  - key: screen_and_back_glass
+    mattersBecause: >-
+      Screen or back glass repair often costs more than the discount, and
+      third-party screens lower resale value.
+    visualTells: >-
+      Look for hairline cracks at the corners and around the cameras. A screen
+      protector can hide them.
+    askSeller: Are there any cracks, and has the screen or battery ever been replaced?
+    decisionWeight: high

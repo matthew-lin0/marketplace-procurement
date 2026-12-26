@@ -27,39 +27,26 @@
     return 'other';
   }
 
-  /** Some SPAs (Facebook Marketplace confirmed) render the listing you're
-   *  actually viewing as a modal dialog on top of whatever page you navigated
-   *  from — a search results page still full of OTHER listings' text and
-   *  images. role="dialog" is a stable accessibility landmark (unlike
-   *  generated class names) that scopes to just the listing being viewed,
-   *  when one is present; falls back to the whole page otherwise, so this is
-   *  a strict improvement with no new failure mode.
+  /** Facebook shows a listing as a dialog over the results page when you click
+   *  through to it, and as a plain page when you open its link directly.
    *
-   *  Confirmed via live DevTools inspection: Facebook keeps its notifications
-   *  panel permanently mounted in the DOM with role="dialog" even while
-   *  closed, rendering at 0x0 — and it can be the ONLY dialog-role element on
-   *  the page, so "pick the largest dialog" still picked it when it was the
-   *  sole candidate. Filtering to dialogs with actual rendered size fixes
-   *  that: a 0x0 element is definitionally not what the user is looking at,
-   *  regardless of what it turns out to be. */
+   *  Other things use role="dialog" too: a notifications panel that stays
+   *  mounted at 0x0, and a visible "Log in" box for signed-out visitors. Only
+   *  the listing's dialog has a heading, so that is what we look for. */
   function contentRoot() {
-    const dialogs = [...document.querySelectorAll('[role="dialog"]')].filter((d) => {
-      const r = d.getBoundingClientRect();
-      return r.width > 0 && r.height > 0;
-    });
-    if (dialogs.length === 0) return document.body;
-    let best = dialogs[0];
-    let bestArea = 0;
-    for (const d of dialogs) {
-      const r = d.getBoundingClientRect();
-      const area = r.width * r.height;
-      if (area > bestArea) {
-        bestArea = area;
-        best = d;
-      }
-    }
-    return best;
+    const area = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.width * r.height;
+    };
+    const dialogs = [...document.querySelectorAll('[role="dialog"]')]
+      .filter((d) => area(d) > 0 && d.querySelector('h1'))
+      .sort((a, b) => area(b) - area(a));
+    return dialogs[0] || document.querySelector('[role="main"]') || document.body;
   }
+
+  /** Photos of other listings ("Today's picks") share the page. They sit inside
+   *  links to those listings, and the listing's own photos do not. */
+  const isOtherListing = (img) => !!img.closest('a[href*="/marketplace/item/"]');
 
   function visibleText() {
     // Clone so removals don't disturb the live page.
@@ -101,7 +88,7 @@
       // Skip avatars, icons, and tracking pixels by rendered size.
       const w = img.naturalWidth || img.width;
       const h = img.naturalHeight || img.height;
-      if (w < 200 || h < 200) continue;
+      if (w < 200 || h < 200 || isOtherListing(img)) continue;
 
       // Prefer the largest srcset candidate over the src attribute.
       let best = img.currentSrc || img.src;
@@ -151,11 +138,6 @@
   function titleHint() {
     const cl = document.querySelector('#titletextonly');
     if (cl && cl.textContent) return cl.textContent.trim();
-    // Facebook's og:title on marketplace item pages is a generic
-    // "Marketplace" string, not the listing's own title — the dialog's own
-    // <h1> (if a dialog is present at all) is the real one.
-    const dialogH1 = document.querySelector('[role="dialog"] h1');
-    if (dialogH1 && dialogH1.textContent) return dialogH1.textContent.trim();
     const og = document.querySelector('meta[property="og:title"]');
     if (og) return og.getAttribute('content') || document.title;
     const h1 = document.querySelector('h1');
@@ -163,54 +145,31 @@
     return document.title;
   }
 
-  /** Facebook's dialog renders "...Details Condition{tier}{description}
-   *  {city}, {state} · Location is approximate...", with NO separator between
-   *  the description and the city name that follows it. The city is
-   *  extracted first from an earlier, cleanly-delimited spot ("ago in {city}
-   *  Message") and then used as a literal anchor to trim the description's
-   *  tail — guessing that boundary with a character class instead silently
-   *  eats part of the real description (validated against real captures
-   *  before landing this). Returns null fields, not throws, if the shape
-   *  doesn't match. */
-  function dialogDetails() {
-    const dialog = document.querySelector('[role="dialog"]');
-    if (!dialog) return { locationText: null, description: null };
-    const text = dialog.textContent || '';
-
-    const locMatch = /ago in (.+?)Message/.exec(text);
-    const locationText = locMatch ? locMatch[1].trim() : null;
-
-    const condMatch = /Condition(New|Used - Like new|Used - Good|Used - Fair)/.exec(text);
-    if (!condMatch) return { locationText, description: null };
-
-    let rest = text.slice(condMatch.index + condMatch[0].length);
-    if (locationText) {
-      const escaped = locationText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      rest = rest.replace(new RegExp(`${escaped}\\s*·\\s*Location is approximate[\\s\\S]*$`), '');
-    }
-    const description = rest.trim();
-    return { locationText, description: description || null };
-  }
-
-  function descriptionHint(details) {
+  function descriptionHint() {
     const cl = document.querySelector('#postingbody');
     if (cl && cl.innerText) return cl.innerText.trim();
-    if (details.description) return details.description;
     const og = document.querySelector('meta[property="og:description"]');
     if (og) return og.getAttribute('content') || '';
     return '';
   }
 
   function capture() {
-    const details = dialogDetails();
+    const root = contentRoot();
+    const fb =
+      marketplace() === 'facebook'
+        ? globalThis.__dealParse.facebookListing(
+            root.innerText,
+            [...root.querySelectorAll('h1')].map((h) => h.innerText),
+          )
+        : null;
     return {
       sourceUrl: location.href,
       marketplace: marketplace(),
       capturedAt: new Date().toISOString(),
-      title: titleHint(),
-      description: descriptionHint(details),
-      priceUsd: price(),
-      locationText: details.locationText,
+      title: fb?.title ?? titleHint(),
+      description: fb?.description ?? descriptionHint(),
+      priceUsd: fb ? fb.priceUsd : price(),
+      locationText: fb?.locationText ?? null,
       renderedText: visibleText(),
       jsonLd: jsonLd(),
       // Raw bytes, unmodified. Normalization is the thing under test, so it has
@@ -220,12 +179,115 @@
     };
   }
 
-  // Exposed so a second content script (overlay.js), loaded into the same
-  // isolated world when this file is auto-injected, can re-run a fresh
-  // capture on demand instead of scraping the page a second time itself.
-  // Doesn't touch the page's own global scope — content script isolated
-  // worlds each get their own `window`.
-  window.__captureListing = capture;
+  // --- Deal checker ---------------------------------------------------------
 
-  return capture();
+  /** The listing's id, or null when this page is not a single listing. */
+  function listingId() {
+    const p = location.pathname;
+    switch (marketplace()) {
+      case 'facebook':
+        return /\/marketplace\/item\/(\d+)/.exec(p)?.[1] ?? null;
+      case 'ebay':
+        return /\/itm\/(?:[^/]+\/)?(\d{9,})/.exec(p)?.[1] ?? null;
+      case 'craigslist':
+        return /\/(\d{8,})\.html$/.exec(p)?.[1] ?? null;
+      default:
+        return null;
+    }
+  }
+
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  /** Long descriptions are cut off until "See more" is pressed. */
+  async function expandDescription(root) {
+    const more = [...root.querySelectorAll('[role="button"]')].find(
+      (el) => /^see more$/i.test((el.textContent || '').trim()) && !el.closest('a'),
+    );
+    if (!more) return;
+    more.click();
+    await wait(300);
+  }
+
+  async function readFacebook() {
+    const root = contentRoot();
+    await expandDescription(root);
+    const headings = [...root.querySelectorAll('h1')].map((h) => h.innerText);
+    const found = globalThis.__dealParse.facebookListing(root.innerText, headings);
+    if (!found) return null;
+    const own = [...root.querySelectorAll('img[alt^="Product photo of"]')]
+      .filter((i) => !isOtherListing(i))
+      .map((i) => i.currentSrc || i.src);
+    return { ...found, imageUrls: own.length ? own : images().map((i) => i.url) };
+  }
+
+  function readEbay() {
+    const text = (sel) => document.querySelector(sel)?.innerText?.trim() || '';
+    const { money, shipping } = globalThis.__dealParse;
+    const product = jsonLd().flat().find((x) => x && x['@type'] === 'Product');
+    const offer = [product?.offers].flat()[0];
+    const bid = text('.x-bid-price');
+    const buyNow = text('.x-price-primary');
+    const title = text('h1.x-item-title__mainTitle') || text('h1') || product?.name || '';
+    if (!title) return null;
+    const jsonPrice = Number.parseFloat(offer?.price);
+    const photos = [...document.querySelectorAll('.ux-image-carousel img')]
+      .map((i) => i.getAttribute('data-zoom-src') || i.getAttribute('data-src') || i.currentSrc || i.src)
+      .filter((u) => /ebayimg\.com/.test(u || ''))
+      .map((u) => u.replace(/\/s-l\d+\./, '/s-l1600.'));
+    return {
+      title,
+      // Prices in other currencies are left out rather than read as dollars.
+      priceUsd: money(buyNow || bid) ?? (offer?.priceCurrency === 'USD' && jsonPrice ? jsonPrice : null),
+      originalPriceUsd: null,
+      shippingUsd: shipping(text('.ux-labels-values--shipping') || text('.d-shipping-minview')),
+      isAuction: !!bid && !buyNow,
+      conditionText: text('.x-item-condition-text').split('\n')[0] || null,
+      locationText: null,
+      listedText: null,
+      // The seller's own description is in a separate frame we cannot read.
+      description: text('.x-about-this-item') || text('#viTabs_0_is') || product?.description || '',
+      imageUrls: photos,
+    };
+  }
+
+  function readGeneric() {
+    return {
+      title: titleHint(),
+      description: descriptionHint(),
+      priceUsd: price(),
+      imageUrls: images().map((i) => i.url),
+    };
+  }
+
+  async function readListing() {
+    const id = listingId();
+    if (!id) return null;
+    const site = marketplace();
+    const found =
+      site === 'facebook' ? await readFacebook() : site === 'ebay' ? readEbay() : readGeneric();
+    if (!found) return null;
+    // The same photo can appear as a thumbnail and full size. Keep one of each.
+    const byPath = new Map();
+    for (const u of found.imageUrls || []) {
+      if (/^https:/.test(u || '')) byPath.set(new URL(u).pathname, u);
+    }
+    return {
+      ...found,
+      sourceUrl: `${location.origin}${location.pathname}`,
+      marketplace: site,
+      listingId: id,
+      title: found.title.slice(0, 500),
+      description: (found.description || '').slice(0, 20_000),
+      conditionText: found.conditionText?.slice(0, 200) ?? null,
+      locationText: found.locationText?.slice(0, 200) ?? null,
+      listedText: found.listedText?.slice(0, 200) ?? null,
+      imageUrls: [...byPath.values()].slice(0, 10),
+    };
+  }
+
+  // Shared with panel.js, which runs in the same isolated world. The page
+  // itself cannot see it.
+  window.__dealPage = { listingId, readListing };
+
+  window.__captureListing = capture;
 })();

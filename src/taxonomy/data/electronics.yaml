@@ -1,0 +1,33 @@
+category: electronics
+communities:
+  - reddit.com/r/hardwareswap
+  - reddit.com/r/BuyItForLife
+attributes:
+  - key: exact_model
+    mattersBecause: >-
+      Product lines reuse one name across years and tiers with very different
+      prices. The model number separates them.
+    visualTells: Look for the label on the back or underside, and the logo and port layout.
+    askSeller: Could you send a photo of the label with the model number?
+    decisionWeight: high
+  - key: working_proof
+    mattersBecause: >-
+      Faults such as dead ports, a failing drive or a noisy fan do not show in
+      photos of a device that is switched off.
+    visualTells: Look for at least one photo with the device powered on and in use.
+    askSeller: Does everything work, and could I see it powered on when I pick it up?
+    decisionWeight: high
+  - key: account_lock_or_ban
+    mattersBecause: >-
+      Consoles can be banned from online play, and tablets, cameras and smart
+      devices can stay tied to the previous owner's account.
+    visualTells: Not visible in photos.
+    askSeller: Has it been reset and removed from your account, and does it work online?
+    decisionWeight: high
+  - key: included_parts
+    mattersBecause: >-
+      Missing chargers, controllers, remotes or lenses are often $20-100 each and
+      are easy to overlook.
+    visualTells: Compare what is in the photos with what came in the box.
+    askSeller: Which cables, controllers and accessories are included?
+    decisionWeight: medium

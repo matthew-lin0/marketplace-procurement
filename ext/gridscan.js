@@ -1,18 +1,12 @@
 /**
- * Passive search-results scanner. No clicks, no model calls, no cost — just
- * watches the page as you scroll a Facebook Marketplace search/browse page
- * and collects title/price/location/one-thumbnail for every listing card it
- * sees, via the same aria-label pattern discovered while debugging the
- * image-noise issue: role="link" cards read
- * "{Title}, ${Price}, {Location}, listing {id}".
+ * Notes the prices of listings on Marketplace results pages as you scroll past
+ * them. No clicks, no extra requests to Facebook, no model calls.
  *
- * This only ever finds cards on a search/grid page — an individual listing's
- * own detail dialog doesn't render this way, so on an item page this simply
- * finds nothing and stays invisible. No page-type detection needed.
+ * The local helper keeps them on this computer and uses them as nearby asking
+ * prices when you check a similar item later.
  *
- * Explicitly NOT the eval corpus: nothing here was opened or human-confirmed,
- * and there's no full photo gallery, just a candidate pool for `npm run
- * comps` to draw real prices from.
+ * With "Developer tools" on in the popup, a badge also lets you save the same
+ * cards for the eval's `npm run comps`.
  */
 
 (function () {
@@ -20,11 +14,6 @@
   window.__marketplaceGridscanInjected = true;
 
   const GRIDSCAN_URL = 'http://localhost:7331/gridscan';
-  // "reduced from $X" and the trailing location are both optional and both
-  // sit between price and "listing {id}" — validated against real reduced
-  // and non-reduced cards before landing, including the no-location variant
-  // some reduced listings show.
-  const CARD_RE = /^(.+), \$([\d,]+(?:\.\d{1,2})?)(?:, reduced from \$([\d,]+(?:\.\d{1,2})?))?(?:, (.+))?, listing (\d+)$/;
   const CATEGORIES = ['home_gym', 'bicycle', 'power_tool', 'monitor', 'sofa', 'laptop', 'co2_incubator'];
 
   const seen = new Map(); // id -> item
@@ -84,30 +73,45 @@
     label.textContent = `📋 ${seen.size} listing${seen.size === 1 ? '' : 's'} seen (v${v})`;
   }
 
-  function scanOnce() {
-    const cards = document.querySelectorAll('a[role="link"][aria-label]');
-    let found = 0;
-    for (const card of cards) {
-      const m = CARD_RE.exec(card.getAttribute('aria-label') || '');
-      if (!m) continue;
-      const id = m[5];
-      if (seen.has(id)) continue;
+  let devTools = false;
+  let unsent = [];
+  let timer = null;
 
-      const img = card.querySelector('img');
-      seen.set(id, {
-        id,
-        title: m[1],
-        priceUsd: Number.parseFloat(m[2].replace(/,/g, '')),
-        originalPriceUsd: m[3] ? Number.parseFloat(m[3].replace(/,/g, '')) : null,
-        location: m[4] || null,
-        thumbnailUrl: img ? img.currentSrc || img.src || null : null,
-        sourceUrl: new URL(card.getAttribute('href') || '', location.href).href,
-      });
-      found++;
-    }
-    if (found > 0) updateBadge();
+  function flush() {
+    timer = null;
+    const cards = unsent.slice(0, 500);
+    unsent = unsent.slice(500);
+    // If the helper is off, these are simply not remembered.
+    chrome.runtime.sendMessage({ type: 'seen', cards }).catch(() => {});
+    if (unsent.length) timer = setTimeout(flush, 500);
   }
 
+  function scanOnce() {
+    let found = 0;
+    for (const a of document.querySelectorAll('a[href*="/marketplace/item/"][aria-label]')) {
+      const card = globalThis.__dealParse.facebookCard(
+        a.getAttribute('aria-label'),
+        a.getAttribute('href'),
+      );
+      if (!card || seen.has(card.id)) continue;
+      const item = {
+        ...card,
+        sourceUrl: `https://www.facebook.com/marketplace/item/${card.id}/`,
+      };
+      const img = a.querySelector('img');
+      seen.set(card.id, { ...item, thumbnailUrl: img ? img.currentSrc || img.src || null : null });
+      unsent.push(item);
+      found++;
+    }
+    if (found === 0) return;
+    if (!timer) timer = setTimeout(flush, 1500);
+    if (devTools) updateBadge();
+  }
+
+  chrome.storage.local.get('devTools').then((v) => {
+    devTools = !!v.devTools;
+    if (devTools && seen.size) updateBadge();
+  });
   scanOnce();
 
   async function saveBatch() {
@@ -138,6 +142,14 @@
 
   // Marketplace grids render more cards as you scroll (infinite scroll) —
   // catch those without needing a page reload.
-  const observer = new MutationObserver(() => scanOnce());
+  let queued = false;
+  const observer = new MutationObserver(() => {
+    if (queued) return;
+    queued = true;
+    setTimeout(() => {
+      queued = false;
+      scanOnce();
+    }, 400);
+  });
   observer.observe(document.body, { childList: true, subtree: true });
 })();

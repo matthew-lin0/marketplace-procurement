@@ -3,11 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Browser extension that tells you what a used-goods listing does not say, plus the eval harness that tests it.",
+  "description": "Browser extension that tells you whether a used listing is a good deal, plus the eval harness that tests its reasoning.",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
+    "start": "tsx src/server/index.ts",
+    "check": "tsx src/server/check.ts",
     "sink": "tsx src/eval/sink.ts",
     "eval": "tsx src/eval/run.ts",
     "baseline": "tsx src/eval/baseline.ts",

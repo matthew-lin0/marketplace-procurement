@@ -13,9 +13,6 @@ export const MANIFEST_PATH = path.join(DATA_DIR, 'manifest.json');
  *  thumbnail per listing, no full capture) — a candidate pool for corpus
  *  comps, not the eval dataset. See ext/gridscan.js. */
 export const GRIDSCANS_DIR = path.join(DATA_DIR, 'gridscans');
-/** Saved quick-analyze results, one file per click — so a result is still
- *  around after you close the tab, not just shown once and discarded. */
-export const ANALYSES_DIR = path.join(DATA_DIR, 'analyses');
 export const TAXONOMY_DIR = path.join(here, 'taxonomy', 'data');
 
 export const SINK_PORT = 7331;
