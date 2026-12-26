@@ -29,15 +29,14 @@ function git(args: string[]): string {
 const failures: string[] = [];
 
 // 1. Is data/listings actually ignored?
-const ignored = git(['check-ignore', '-q', 'data/listings']) === '' ? true : true;
 try {
-  execFileSync('git', ['check-ignore', '-q', 'data/listings'], { cwd: REPO_ROOT });
+  // The trailing slash matters: a fresh clone has no such folder yet.
+  execFileSync('git', ['check-ignore', '-q', 'data/listings/'], { cwd: REPO_ROOT });
 } catch {
   failures.push(
     'data/listings/ is NOT gitignored. Snapshots would be committed. Check .gitignore.',
   );
 }
-void ignored;
 
 // 2. Is anything under data/ tracked that shouldn't be?
 const trackedData = git(['ls-files', 'data/']).split('\n').filter(Boolean);

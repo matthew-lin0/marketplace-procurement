@@ -1,3 +1,5 @@
+// --- Eval capture (developer section) ---------------------------------------
+
 const SINK = 'http://localhost:7331/snapshot';
 
 // Matches the split assignment in src/schema. Dev categories are where prompts
@@ -30,10 +32,10 @@ document.getElementById('capture').addEventListener('click', async () => {
 
     const [{ result }] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      files: ['content.js'],
+      func: () => window.__captureListing?.(),
     });
 
-    if (!result) throw new Error('Content script returned nothing');
+    if (!result) throw new Error('Open a listing first, then reload the page if this keeps happening.');
 
     const payload = {
       ...result,
@@ -65,3 +67,19 @@ document.getElementById('capture').addEventListener('click', async () => {
     );
   }
 });
+
+// --- Status -----------------------------------------------------------------
+
+const server = document.getElementById('server');
+chrome.runtime.sendMessage({ type: 'health' }).then((res) => {
+  server.textContent = res?.ok
+    ? 'Ready. Open a listing and click "Check this deal".'
+    : 'The local helper is not running. In the project folder, run: npm start';
+  server.className = res?.ok ? 'ok' : 'err';
+});
+
+const devTools = document.getElementById('devTools');
+chrome.storage.local.get('devTools').then((v) => {
+  devTools.checked = !!v.devTools;
+});
+devTools.addEventListener('change', () => chrome.storage.local.set({ devTools: devTools.checked }));

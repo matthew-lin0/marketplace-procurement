@@ -1,16 +1,19 @@
 {
   "manifest_version": 3,
-  "name": "Marketplace Eval Capture",
-  "version": "0.3.0",
-  "description": "Snapshots the listing in the active tab to a local eval dataset. Sends only to localhost.",
-  "permissions": ["activeTab", "scripting"],
+  "name": "Deal Checker",
+  "version": "0.4.0",
+  "description": "Tells you whether a used bike or electronics listing is a good deal, how sure it is, and why.",
+  "minimum_chrome_version": "111",
+  "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": [
     "https://www.facebook.com/*",
+    "https://www.ebay.com/*",
     "https://*.craigslist.org/*",
+    "http://127.0.0.1:7332/*",
     "http://localhost:7331/*"
   ],
   "action": {
-    "default_title": "Capture this listing",
+    "default_title": "Deal Checker",
     "default_popup": "popup.html"
   },
   "background": {
@@ -19,7 +22,17 @@
   "content_scripts": [
     {
       "matches": ["https://www.facebook.com/marketplace/*", "https://*.craigslist.org/*"],
-      "js": ["content.js", "overlay.js", "gridscan.js"],
+      "js": ["parse.js", "content.js", "panel.js", "gridscan.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.ebay.com/itm/*"],
+      "js": ["parse.js", "content.js", "panel.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.ebay.com/sch/*"],
+      "js": ["parse.js", "ebay-sold.js"],
       "run_at": "document_idle"
     }
   ]

@@ -21,8 +21,10 @@ data/runs/
 data/cost-baseline.json
 data/sentiment-cache/
 
-# Personal browsing byproducts from the quick-analyze overlay and gridscan
-# tools — real listing titles/URLs, not the curated eval corpus. Same
-# reasoning as data/listings/: not ours to publish.
+# Personal browsing byproducts from the deal checker and gridscan: real
+# listing titles/URLs, not the curated eval corpus. Same reasoning as
+# data/listings/: not ours to publish.
 data/gridscans/
 data/analyses/
+data/evaluations/
+data/seen-listings.json

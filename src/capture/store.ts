@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { ANALYSES_DIR, GRIDSCANS_DIR, LABELS_DIR, LISTINGS_DIR, MANIFEST_PATH } from '../config.js';
+import { GRIDSCANS_DIR, LABELS_DIR, LISTINGS_DIR, MANIFEST_PATH } from '../config.js';
 import { GridscanEntry, ListingLabels, ListingSnapshot, type CategoryKey } from '../schema/index.js';
 
 /**
@@ -120,21 +120,6 @@ export async function writeGridscan(category: CategoryKey, entries: GridscanEntr
   await fs.mkdir(GRIDSCANS_DIR, { recursive: true });
   const sorted = [...entries].sort((a, b) => a.id.localeCompare(b.id));
   await fs.writeFile(path.join(GRIDSCANS_DIR, `${category}.json`), JSON.stringify(sorted, null, 2), 'utf8');
-}
-
-/** One file per quick-analyze click, so a result survives closing the tab.
- *  Own output, not untrusted input, so no schema validation on write —
- *  same trust boundary as any other file this process generates itself. */
-export async function saveAnalysis(
-  category: CategoryKey,
-  listingId: string,
-  data: Record<string, unknown>,
-): Promise<string> {
-  const dir = path.join(ANALYSES_DIR, category);
-  await fs.mkdir(dir, { recursive: true });
-  const filename = `${new Date().toISOString().replace(/[:.]/g, '-')}_${listingId}.json`;
-  await fs.writeFile(path.join(dir, filename), JSON.stringify(data, null, 2), 'utf8');
-  return path.join(dir, filename);
 }
 
 export async function readManifest(): Promise<ManifestEntry[]> {

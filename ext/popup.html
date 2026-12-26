@@ -9,7 +9,12 @@
         margin: 0;
         padding: 14px;
       }
-      h1 { font-size: 14px; margin: 0 0 10px; }
+      h1 { font-size: 15px; margin: 0 0 6px; }
+      h2 { font-size: 13px; margin: 14px 0 0; }
+      details { margin-top: 12px; border-top: 1px solid #ddd; padding-top: 10px; }
+      summary { cursor: pointer; color: #555; font-size: 12px; }
+      label.check { font-weight: 400; }
+      label.check input { width: auto; margin: 0 4px 0 0; }
       label { display: block; margin: 8px 0 3px; font-weight: 600; font-size: 12px; }
       select, input, button { width: 100%; box-sizing: border-box; padding: 6px; font-size: 13px; }
       button { margin-top: 12px; padding: 8px; cursor: pointer; font-weight: 600; }
@@ -20,7 +25,14 @@
     </style>
   </head>
   <body>
-    <h1>Capture listing</h1>
+    <h1>Deal Checker</h1>
+    <div id="server">Checking the local helper…</div>
+
+    <details>
+    <summary>Developer tools</summary>
+    <label class="check"><input id="devTools" type="checkbox" /> Show the eval scan badge on search pages</label>
+
+    <h2>Capture listing for the eval</h2>
 
     <label for="category">Category</label>
     <select id="category">
@@ -43,6 +55,7 @@
 
     <button id="capture">Capture</button>
     <div id="status"></div>
+    </details>
 
     <script src="popup.js"></script>
   </body>

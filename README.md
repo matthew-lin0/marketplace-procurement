@@ -1,18 +1,96 @@
 # marketplace-procurement
 
-A browser extension that tells you what a used-goods listing does not say.
+**Deal Checker**: a Chrome extension that tells you whether a used bike or
+electronics listing is a good deal, how sure it is, and why.
 
-Point it at a Facebook Marketplace or Craigslist listing and it works out what the
-thing actually is from the photos, recovers specs the seller never mentioned,
-spots accessories visible in frame but absent from the text, surfaces what
-long-term owners complain about, and assembles a negotiating position with the
-evidence attached.
+Open a Facebook Marketplace listing and click **Check this deal**. You get:
 
-**No model training anywhere.** Off-the-shelf Claude models plus retrieval plus
-hand-authored taxonomy YAML. Where this repo says "dev split" and "holdout split"
-it means iterating on prompts and taxonomy text, not fitting weights. The holdout
-exists because a human editing prompts against the same 30 listings overfits them
-just as reliably as gradient descent would.
+- a rating: great buy, good buy, fair price, overpriced, or don't buy
+- a confidence score, with what is holding it back
+- the usual price range, and every price it was based on, with links
+- what you would clear by reselling on eBay (after fees and shipping) or locally
+- what to ask the seller, and anything that looks wrong
+
+It also runs on eBay listings, where shipping counts as part of the price.
+
+## Run it
+
+You need Node 22 or later, and [Claude Code](https://code.claude.com/docs) signed
+in on the same computer. Checks use that sign-in, so no API key is needed.
+
+```bash
+npm install
+npm start
+```
+
+Then load the extension once: open `chrome://extensions`, turn on **Developer
+mode**, choose **Load unpacked**, and pick this repo's `ext` folder. After pulling
+new code, press the reload arrow on its card and refresh any open listing.
+
+To try the evaluator without a browser: `npm run check -- tests/fixtures/sample-listing.json`
+
+`npm start -- --backend=api` uses `ANTHROPIC_API_KEY` instead of Claude Code. That
+path has not been run end to end yet.
+
+## How a check works
+
+```
+listing page -> extension -> helper on 127.0.0.1:7332
+  1. Assess    photos + text -> what it is, condition, red flags     (Opus)
+  2. Price     web search -> used and new prices, each with a link   (Opus)
+               + listings you scrolled past earlier, if they match   (Haiku)
+  3. Decide    plain arithmetic -> range, rating, confidence, resale (no model)
+  4. Optional  "Add eBay sold prices" reads a sold-items page you open,
+               then step 3 runs again
+```
+
+**The model finds prices. It never says what the item is worth.** The range, the
+rating and the confidence come from `src/deal/pricing.ts` and `verdict.ts`, so
+every rating can be explained and can change instantly when better prices arrive.
+
+- Sold prices count most. Asking prices are marked down, because the ones still
+  listed are the ones nobody took.
+- A price is dropped if its page was never actually retrieved, and counts for less
+  if the figure was not on it.
+- With fewer than three used prices it falls back to a share of the new price and
+  says its confidence is low. With nothing to go on, it says so.
+- $0, $1 and $1,234 are treated as "make an offer", not as bargains.
+
+Every threshold and discount is in `src/deal/config.ts`. **They are starting
+assumptions, and the confidence score has not been calibrated against real
+outcomes.** That is the most useful next thing to measure.
+
+### Safety
+
+Listings are written by strangers, so the step that reads one has no tools at all,
+and the step that searches the web never sees the seller's text. Neither can touch
+files or run commands. The helper only listens on this computer and refuses
+requests from web pages.
+
+## Status
+
+| Piece | State |
+|---|---|
+| Deal checker on Facebook Marketplace | Working MVP |
+| Deal checker on eBay listings, and reading eBay sold prices | Built and tested on sample pages, not yet on live eBay |
+| Extraction pipeline, T1-T6 (used by the eval) | Built |
+| Eval harness (gates, scorers, report) | Built |
+| Test corpus | A few of ~60 listings captured |
+
+## Before a public release
+
+1. **Model access.** Other people will not run a local helper. The helper's small
+   API (`src/server/app.ts`) can move to a hosted service with accounts, and the
+   extension only needs a new address.
+2. **eBay data.** eBay's user agreement bars automated access without permission.
+   Today the extension only reads a sold-items page you chose to open. A public
+   version should use eBay's official API or get written approval.
+3. **Facebook data.** Same principle: read only the page the person is on, keep it
+   on their computer, and never search on its own. Automatic deal alerts would
+   break that rule, so they need a different source, such as eBay's API.
+4. **Phones.** Chrome on phones does not run extensions. The realistic route is a
+   web page or app where you share a listing's link or screenshots to the same
+   hosted service.
 
 ## Why
 
@@ -29,22 +107,10 @@ Four failure modes recur when buying used goods:
    evidence to justify a lower offer. So you pay asking, or lowball blind and get
    ignored.
 
-## Status
+## The eval pipeline
 
-| Piece | State |
-|---|---|
-| Extraction pipeline, T1-T6 | Built. 50 tests passing, typecheck clean |
-| Guardrails (ablation, evidence, abstention) | Built, enforced in code |
-| Capture extension | Capture only. No extraction call, no results UI |
-| Eval harness (gates, scorers, report) | Built |
-| Test corpus | **Empty. 0 of ~60 listings captured** |
-| Shipping runtime | Not started. See [What shipping needs](#what-shipping-needs) |
-
-The extraction core is written to ship, not to be rewritten later: `src/extractor/`
-has no code dependency on `src/eval/`, so it lifts into the extension unchanged.
-Everything blocking a usable tool is I/O and surface, listed below.
-
-## What it does
+The deal checker is a fast version of a deeper six-stage pipeline, which the eval
+measures stage by stage:
 
 | # | Capability | Fallback if it fails |
 |---|---|---|
@@ -62,44 +128,19 @@ buyer to a seller with confidently wrong comps. So T5 and T6 hard-refuse below t
 T1 confidence threshold, and both carry the ID they're conditioned on so the user
 can reject the premise.
 
-Two tiers: `claude-haiku-4-5` triages every listing browsed, `claude-opus-5` runs
-the full pipeline only on explicit compare. Thresholds live in `src/config.ts`.
-
-## What shipping needs
-
-The extractor currently runs under Node and drives the authenticated `claude` CLI.
-An extension cannot spawn a process, so five things change:
-
-1. **Model access.** `cliClient.ts:174` spawns `claude`. The ship path is
-   `apiClient.ts` plus somewhere to hold a key: a local companion server or a
-   hosted proxy. This is a cost decision as much as a technical one, since every
-   call today rides a Claude Code subscription rather than metered tokens.
-2. **Taxonomy bundling.** `taxonomy/index.ts:25` reads YAML off disk. Bundle it at
-   build time instead.
-3. **Sentiment cache.** `sentiment.ts:133` caches to the filesystem. Move to
-   `chrome.storage` or IndexedDB.
-4. **Images.** `apiClient.ts:35` reads image files from disk. In the extension they
-   come from the page.
-5. **Results UI.** `ext/` is a capture popup and nothing else today.
-
-**T6 is blocked on more than plumbing.** Comps and logistics costs are hand-supplied
-per listing via `data/labels/`, which is exactly what lets T6 be scored before a
-corpus exists. A shipped tool has nobody to hand-supply them. T1 through T5 can ship
-on the current architecture; T6 needs the passive corpus store, which is the
-largest single unbuilt piece.
-
-Also deferred, and fine to defer: comparison UI, live TCA calculators (U-Haul rates,
-freight quotes).
+Two tiers: `claude-haiku-4-5` triages, `claude-opus-5` runs the full pipeline. Thresholds live in `src/config.ts`.
 
 ## How we know it works
 
-The eval harness is the test apparatus for the extension, not a separate project.
+The eval harness tests the reasoning stages above. It does not score the deal
+checker's ratings yet.
+
 About 60 real listings get captured, run through the pipeline, and scored on six
 capabilities. Every gate is written in `src/config.ts` in advance, before seeing
 results, which is what makes the numbers capable of saying "don't ship this stage."
 
 ```bash
-npm test                    # 50 tests, no network
+npm test                    # no network
 npm run smoke               # end-to-end vs the live CLI, ~30s
 npm run smoke -- --full     # all six stages, ~5 min
 npm run eval -- --split=dev                 # iterate here
@@ -156,7 +197,7 @@ session, which is the entire point of that approach.
 ```bash
 npm run sink                        # local receiver on :7331
 # load ./ext unpacked at chrome://extensions (developer mode)
-# browse a listing, click the extension button, pick a category
+# browse a listing, open the extension popup, expand Developer tools
 ```
 
 **Fill in "stated model" whenever the listing says one.** That makes the listing
@@ -187,14 +228,13 @@ Target ~10 per category, roughly 60/40 model-stated to model-less.
 Writing an incubator taxonomy to improve the numbers destroys the only experiment
 that answers this.
 
-## Setup
+## Eval setup
 
 ```bash
-npm install
 npm run baseline     # measures CLI harness overhead, do this first
 ```
 
-Development runs on a **Claude Code subscription by default**, no API key needed. It
+The eval runs on a **Claude Code subscription by default**, no API key needed. It
 drives the authenticated `claude` CLI in print mode (`--output-format json`,
 `--json-schema`, vision via the Read tool). Two things about that backend, both
 handled but worth knowing:
@@ -276,15 +316,17 @@ publicly:
 ## Layout
 
 ```
-src/schema/          zod schemas. Attribute carries provenance
+src/deal/            the deal checker: prompts, pricing, verdict
+src/server/          the local helper the extension talks to
+src/schema/          zod schemas for the eval. Attribute carries provenance
 src/taxonomy/data/   per-category YAML (data, not code)
 src/capture/         snapshot store + ablation utilities
-src/extractor/       the pipeline. Ships into the extension unchanged
-  client/            CliClient (subscription) | ApiClient (metered)
+src/extractor/       the six-stage pipeline, and the Claude clients
+  client/            IsolatedCliClient (deal checker) | CliClient (eval) | ApiClient
   stages/            T1-T6
   prompts.ts         all prompt text, one reviewable file
 src/eval/            runner, scorers, report, sink, smoke test
-ext/                 MV3 extension. Capture only today
+ext/                 the Chrome extension (Manifest V3)
 ```
 
 The extension is deliberately almost selector-free. Craigslist never remodels
