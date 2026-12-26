@@ -69,7 +69,8 @@ Also find the current new price, or the original retail price if it is discontin
 
 Rules:
 - Only report a price you actually saw in a search result or on a page, with the URL where you saw it. Never fill in a price from memory. Returning few prices, or none, is fine.
-- match is "exact" for the same model and price-relevant variant, "close" for a neighbouring year, size or storage. Leave out anything further away, and leave out accessories, parts and bundles.
+- kind is "sold" only if the source gives the price the item sold for. A listing that ended, sold out or is marked sold but only shows its last asking price is "asking".
+- match is "exact" for the same model and price-relevant variant, "close" for a neighbouring year, size or storage. If the item above has an unknown year, size, memory or storage that would change its price, every match is "close". Leave out anything further away, and leave out accessories, parts and bundles.
 - priceUsd is a single number for one unit. For a range, use the middle. Include shipping if the page shows it.
 - condition is null if the source does not say.
 - marketNote: one sentence on anything a buyer should know about this item's market, such as a newer model pushing prices down. Use an empty string if there is nothing useful.
@@ -87,7 +88,7 @@ ${rows.map((t, i) => `${i}: ${t.replace(/\s+/g, ' ').replace(/[<>]/g, '')}`).joi
 </titles>
 
 Return the ones selling the same product, one unit, complete and usable.
-- "exact": same model and the same price-relevant variant, or no stated difference.
+- "exact": same model and the same price-relevant variant, or no stated difference. If something that changes the price is unknown for the buyer's item, use "close" instead.
 - "close": same model line with a neighbouring year, size, storage or trim.
 Leave out everything else: accessories, parts, broken units, empty boxes, lots of several items, and other models.
 condition: only if the title says so, otherwise null.`;

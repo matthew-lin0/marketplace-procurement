@@ -34,6 +34,7 @@ console.log([a!.brand, a!.model, a!.variant].filter(Boolean).join(' ') || a!.ite
 for (const line of [...v.reasons, ...v.confidenceReasons, ...v.warnings, ...e.notes]) console.log(`- ${line}`);
 if (v.resale) console.log(`Resale: ${v.resale.verdict}, about $${Math.round(v.resale.best.profitUsd)}`);
 console.log('\nPrices:');
-for (const p of e.prices) {
-  console.log(`  $${p.priceUsd}  ${p.kind}, ${p.match}${p.priceSeen === false ? ', unconfirmed' : ''}  ${p.title}  ${p.url}`);
+const counted = new Set(v.fairValue?.usedIndexes);
+for (const [i, p] of e.prices.entries()) {
+  console.log(`  $${p.priceUsd}  ${p.kind}, ${p.match}${p.priceSeen === false ? ', unconfirmed' : ''}${counted.has(i) ? '' : ', left out'}  ${p.title}  ${p.url}`);
 }

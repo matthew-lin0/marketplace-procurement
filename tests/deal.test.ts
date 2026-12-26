@@ -181,6 +181,16 @@ describe('verdict', () => {
     expect(at(600, {}, { identityConfidence: 0.2 }).level).toBe('unsure');
   });
 
+  it('at low confidence still says fair or overpriced, but never calls it a buy', () => {
+    const shaky = { identityConfidence: 0.27 };
+    const levels = [600, 1000, 5000].map((p) => at(p, {}, shaky));
+    for (const v of levels) {
+      expect(v.confidence).toBeGreaterThanOrEqual(0.2);
+      expect(v.confidence).toBeLessThan(0.3);
+    }
+    expect(levels.map((v) => v.level)).toEqual(['unsure', 'fair_price', 'overpriced']);
+  });
+
   it('says which prices it left out', () => {
     const v = decide(listing(), assessment(), [...market, price(30)], null, []);
     expect(v.fairValue!.usedIndexes).toEqual([0, 1, 2, 3, 4, 5]);

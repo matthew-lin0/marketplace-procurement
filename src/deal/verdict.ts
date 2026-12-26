@@ -1,6 +1,7 @@
 import {
   LEVEL_MAX_RATIO,
-  MIN_CONFIDENCE_FOR_GREAT,
+  MIN_CONFIDENCE_FOR_BUY,
+  MIN_CONFIDENCE_FOR_EXTREMES,
   MIN_CONFIDENCE_FOR_LEVEL,
   TOO_CHEAP_RATIO,
 } from './config.js';
@@ -79,7 +80,7 @@ export function scoreConfidence(
       evidence *= 0.85;
       reasons.push('No confirmed sale prices, only asking prices and estimates.');
     } else if (fair.weight < 3) {
-      reasons.push(`Based on only ${count(fair.used.length, 'price')}.`);
+      reasons.push('Few of the prices found are strong evidence.');
     }
     if (fair.used.every((p) => p.match === 'close')) {
       evidence *= 0.8;
@@ -188,8 +189,12 @@ export function decide(
       );
       level = 'good_buy';
     }
-    if (level === 'great_buy' && confidence < MIN_CONFIDENCE_FOR_GREAT) level = 'good_buy';
-    if (confidence < MIN_CONFIDENCE_FOR_LEVEL) level = 'unsure';
+    if (confidence < MIN_CONFIDENCE_FOR_EXTREMES) {
+      if (level === 'great_buy') level = 'good_buy';
+      if (level === 'dont_buy') level = 'overpriced';
+    }
+    const needed = level === 'good_buy' ? MIN_CONFIDENCE_FOR_BUY : MIN_CONFIDENCE_FOR_LEVEL;
+    if (confidence < needed) level = 'unsure';
   }
 
   if (listing.marketplace === 'ebay' && listing.shippingUsd === null) {

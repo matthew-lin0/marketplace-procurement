@@ -67,10 +67,14 @@ export const LEVEL_MAX_RATIO = {
 /** Below this share of fair value, a listing looks more like bait than luck. */
 export const TOO_CHEAP_RATIO = 0.35;
 
-/** Below this we decline to pick a level. */
-export const MIN_CONFIDENCE_FOR_LEVEL = 0.3;
-/** Below this we will not say "great", only "good". */
-export const MIN_CONFIDENCE_FOR_GREAT = 0.5;
+/** Below this we decline to pick any level. */
+export const MIN_CONFIDENCE_FOR_LEVEL = 0.2;
+/** Below this we will not call it a buy. Wrongly encouraging a purchase costs
+ *  more than wrongly calling a price fair, so this bar is higher. */
+export const MIN_CONFIDENCE_FOR_BUY = 0.3;
+/** Below this the price alone cannot earn either end of the scale: "great"
+ *  becomes "good" and "don't buy" becomes "overpriced". */
+export const MIN_CONFIDENCE_FOR_EXTREMES = 0.5;
 
 /**
  * eBay seller fees without a store, most categories: 13.6% of the total up to
