@@ -36,6 +36,7 @@ describe('Facebook listing', () => {
       title: 'Acme Roadster 29',
       priceUsd: 550,
       originalPriceUsd: null,
+      shippingUsd: null,
       conditionText: 'Used - like new',
       locationText: 'Springfield, NY',
       listedText: '6 days ago',
@@ -52,6 +53,26 @@ describe('Facebook listing', () => {
     expect([r.priceUsd, r.originalPriceUsd]).toEqual([now, before]);
   });
 
+  it.each([
+    ['Ships for $14.03\nEstimated arrival Jan 1 - Jan 6', 14.03],
+    ['Ships for free\nEstimated arrival Jan 1 - Jan 6', 0],
+  ])('reads the shipping cost from %j', (line, cost) => {
+    const text = FACEBOOK.replace('Listed 6 days ago in Springfield, NY', line);
+    const r = P.facebookListing(text, ['Acme Roadster 29']);
+    expect([r.shippingUsd, r.locationText]).toEqual([cost, null]);
+  });
+
+  it('does not take a shipping cost from the description', () => {
+    const text = FACEBOOK.replace('New tires last spring.', 'Ships for $40');
+    expect(P.facebookListing(text, ['Acme Roadster 29']).shippingUsd).toBeNull();
+  });
+
+  it('reads the place when a shop listing gives no date', () => {
+    const text = FACEBOOK.replace('Listed 6 days ago in', '· In stock\nHobbies\nListed in');
+    const r = P.facebookListing(text, ['Acme Roadster 29']);
+    expect([r.locationText, r.listedText]).toEqual(['Springfield, NY', null]);
+  });
+
   it('returns nothing when the page is not a listing', () => {
     expect(P.facebookListing('Marketplace\nBrowse all', ['Marketplace'])).toBeNull();
   });
@@ -63,6 +84,8 @@ describe('Facebook card', () => {
     ['Road bike, $50, Brooklyn, NY', 'Road bike', 50, null, 'Brooklyn, NY'],
     ["Bikes 25 to $35 each, men's $99, $25, Hempstead, NY", "Bikes 25 to $35 each, men's $99", 25, null, 'Hempstead, NY'],
     ['Road bike, $50, reduced from $80, Brooklyn, NY', 'Road bike', 50, 80, 'Brooklyn, NY'],
+    ['Just listed, Road bike, $50, Brooklyn, NY', 'Road bike', 50, null, 'Brooklyn, NY'],
+    ['Road bike, $50, reduced from $80', 'Road bike', 50, 80, null],
     ['Road bike, $1,050, Brooklyn, NY, listing 123', 'Road bike', 1050, null, 'Brooklyn, NY'],
   ])('%s', (label, title, priceUsd, originalPriceUsd, location) => {
     expect(P.facebookCard(label, href)).toEqual({ id: '123', title, priceUsd, originalPriceUsd, location });

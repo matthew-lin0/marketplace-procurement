@@ -11,7 +11,7 @@ Open a Facebook Marketplace listing and click **Check this deal**. You get:
 - what you would clear by reselling on eBay (after fees and shipping) or locally
 - what to ask the seller, and anything that looks wrong
 
-It also runs on eBay listings, where shipping counts as part of the price.
+It also runs on eBay listings. Shipping counts as part of the price on both sites.
 
 ## Run it
 

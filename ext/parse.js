@@ -53,10 +53,14 @@
     if (originalPriceUsd !== null && originalPriceUsd <= priceUsd) originalPriceUsd = null;
 
     const rest = lines.slice(at + 2);
-    const listed = rest.map((l) => /^Listed (.+? ago|.*?) in (.+)$/i.exec(l)).find(Boolean);
+    const listed = rest.map((l) => /^Listed (?:(.+?) )?in (.+)$/i.exec(l)).find(Boolean);
     const locationText = listed ? listed[2] : null;
 
     const from = rest.indexOf('Details');
+    // "Ships for $14.03" or "Ships for free", above the seller's own words.
+    const ships = (from >= 0 ? rest.slice(0, from) : rest)
+      .map((l) => /^Ships for (free|\$[\d,.]+)/i.exec(l))
+      .find(Boolean);
     let body = [];
     let conditionText = null;
     if (from >= 0) {
@@ -80,9 +84,10 @@
       title,
       priceUsd,
       originalPriceUsd,
+      shippingUsd: ships ? money(ships[1]) : null,
       conditionText,
       locationText,
-      listedText: listed ? listed[1] : null,
+      listedText: listed?.[1] ?? null,
       description: body.join('\n').replace(/\s*(?:\.\.\.|…)?\s*See (less|more)$/i, ''),
     };
   }
@@ -91,13 +96,14 @@
    * A card on a Facebook results page, from its accessibility label:
    *   "{title}, ${price}, {place}"
    *   "{title}, ${price}, reduced from ${price}, {place}"
+   * New listings start with "Just listed, ", and shipped ones have no place.
    * Older layouts add ", listing {id}" at the end.
    */
   function facebookCard(label, href) {
     const id = /\/marketplace\/item\/(\d+)/.exec(href || '')?.[1];
     const m =
       /^(.+), \$([\d,]+(?:\.\d{1,2})?)(?:, reduced from \$([\d,]+(?:\.\d{1,2})?))?(?:, (.+?))?(?:, listing \d+)?$/.exec(
-        (label || '').replace(/\s+/g, ' ').trim(),
+        (label || '').replace(/\s+/g, ' ').trim().replace(/^Just listed, /, ''),
       );
     if (!id || !m) return null;
     const priceUsd = money(`$${m[2]}`);
