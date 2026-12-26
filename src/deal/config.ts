@@ -52,6 +52,9 @@ export const RESEARCH_RUNS = 2;
 /** A price the web step reported that never appeared in what it retrieved. */
 export const UNSEEN_PRICE_WEIGHT = 0.4;
 
+/** Older sales are ignored: they describe a different market. */
+export const MAX_SALE_AGE_DAYS = 730;
+
 /** Fewer than this many usable prices and we fall back to the new price. */
 export const MIN_PRICE_POINTS = 3;
 

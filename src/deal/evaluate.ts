@@ -2,7 +2,7 @@ import type { InlineImage, ModelClient } from '../extractor/client/types.js';
 import { loadTaxonomy } from '../taxonomy/index.js';
 import type { CategoryKey } from '../schema/index.js';
 import { findCaveats } from './caveats.js';
-import { DEAL_MODELS, RESEARCH_RUNS, type ConditionTier } from './config.js';
+import { DEAL_MODELS, MAX_SALE_AGE_DAYS, RESEARCH_RUNS, type ConditionTier } from './config.js';
 import { assessPrompt, describeItem, matchPrompt, researchPrompt, SYSTEM_DEAL } from './prompts.js';
 import {
   Assessment,
@@ -73,6 +73,7 @@ function comparableUrl(url: string): string | null {
 export function checkResearch(
   found: PriceResearch,
   webText: string | undefined,
+  now = new Date(),
 ): { prices: PricePoint[]; newPrice: PriceResearch['newPrice']; dropped: number } {
   const text = webText?.toLowerCase();
   const digits = webText?.replace(/(\d),(?=\d{3}\b)/g, '$1');
@@ -86,21 +87,26 @@ export function checkResearch(
       ? null
       : new RegExp(`(?<![\\d.])${Math.floor(n)}(?!\\d)`).test(digits);
 
-  const prices = found.prices
-    .filter((p) => p.priceUsd > 0 && urlOk(p.url))
+  const oldest = now.getTime() - MAX_SALE_AGE_DAYS * 86_400_000;
+  const tooOld = (p: { soldOn: string | null }): boolean =>
+    p.soldOn !== null && Date.parse(p.soldOn) < oldest;
+
+  const backed = found.prices.filter((p) => p.priceUsd > 0 && urlOk(p.url));
+  const prices = backed
+    .filter((p) => !tooOld(p))
     .map((p): PricePoint => ({ ...p, origin: 'web', priceSeen: seen(p.priceUsd) }));
   const newPrice =
     found.newPrice && found.newPrice.priceUsd > 0 && urlOk(found.newPrice.url)
       ? found.newPrice
       : null;
-  return { prices, newPrice, dropped: found.prices.length - prices.length };
+  return { prices, newPrice, dropped: found.prices.length - backed.length };
 }
 
-/** One listing has one price, so its page identifies it. A guide or tracker page
- *  can hold many, so there the price is part of the identity too. */
+/** One listing has one price, so its page identifies it. A tracker page can hold
+ *  many sales next to its own guide value, so there the rest matters too. */
 function priceKey(p: PricePoint): string {
   const url = comparableUrl(p.url) ?? p.url;
-  return /\/itm\/|\/marketplace\/item\//.test(url) ? url : `${url} ${Math.round(p.priceUsd)}`;
+  return /\/itm\/|\/marketplace\/item\//.test(url) ? url : `${url} ${Math.round(p.priceUsd)} ${p.kind} ${p.soldOn ?? ''}`;
 }
 
 /** Combines several searches, counting each price once. */
@@ -257,7 +263,7 @@ export async function evaluate(e: Evaluation, deps: Deps): Promise<Evaluation> {
     );
 
     if (found.length > 0) {
-      const checked = mergeResearch(found.map((f) => checkResearch(f.parsed, f.webText)));
+      const checked = mergeResearch(found.map((f) => checkResearch(f.parsed, f.webText, now())));
       e.prices.push(...checked.prices);
       e.newPrice = checked.newPrice;
       e.marketNote = found.map((f) => f.parsed.marketNote).find(Boolean) ?? null;

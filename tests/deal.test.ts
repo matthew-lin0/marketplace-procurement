@@ -261,9 +261,9 @@ describe('research checks', () => {
     newPrice: null,
     marketNote: '',
     prices: [
-      { title: 'a', priceUsd: 1250, kind: 'sold', condition: null, match: 'exact', url: 'https://www.example.com/a/' },
-      { title: 'b', priceUsd: 777, kind: 'sold', condition: null, match: 'exact', url: 'https://example.com/a' },
-      { title: 'c', priceUsd: 900, kind: 'sold', condition: null, match: 'exact', url: 'https://invented.example/x' },
+      { title: 'a', priceUsd: 1250, kind: 'sold', condition: null, match: 'exact', url: 'https://www.example.com/a/', soldOn: null },
+      { title: 'b', priceUsd: 777, kind: 'sold', condition: null, match: 'exact', url: 'https://example.com/a', soldOn: null },
+      { title: 'c', priceUsd: 900, kind: 'sold', condition: null, match: 'exact', url: 'https://invented.example/x', soldOn: null },
     ],
     ...over,
   });
@@ -306,6 +306,38 @@ describe('combining searches', () => {
       run(price(90, { url: guide }), price(110, { url: guide })),
     ]);
     expect(r.prices.map((p) => p.priceUsd)).toEqual([80, 90, 110]);
+  });
+});
+
+describe('sales on a tracker page', () => {
+  const guide = 'https://guide.example/x';
+  it("keeps a sale apart from the page's own value and from other days", () => {
+    const r = mergeResearch([
+      {
+        prices: [
+          price(110, { url: guide, soldOn: '2026-12-14' }),
+          price(110, { url: guide, soldOn: '2026-11-02' }),
+          price(110, { url: guide, kind: 'price_guide' }),
+        ],
+        newPrice: null,
+        dropped: 0,
+      },
+    ]);
+    expect(r.prices).toHaveLength(3);
+  });
+
+  it('ignores sales from years ago', () => {
+    const sale = (soldOn: string) => ({
+      title: soldOn, priceUsd: 41, kind: 'sold' as const, condition: null,
+      match: 'close' as const, url: guide, soldOn,
+    });
+    const r = checkResearch(
+      { newPrice: null, marketNote: '', prices: [sale('2017-11'), sale('2026-10-31')] },
+      undefined,
+      new Date('2026-12-26'),
+    );
+    expect(r.prices.map((p) => p.title)).toEqual(['2026-10-31']);
+    expect(r.dropped).toBe(0);
   });
 });
 
@@ -355,7 +387,7 @@ describe('evaluate', () => {
     newPrice: { priceUsd: 999, url: 'https://shop.example/1', note: 'Current model' },
     prices: [600, 610, 620].map((n) => ({
       title: `p${n}`, priceUsd: n, kind: 'sold' as const, condition: 'good' as const,
-      match: 'exact' as const, url: 'https://shop.example/1',
+      match: 'exact' as const, url: 'https://shop.example/1', soldOn: null,
     })),
     marketNote: '',
   };

@@ -69,6 +69,8 @@ export const PriceResearch = z.object({
       condition: Condition.nullable(),
       match: z.enum(['exact', 'close']),
       url: z.string(),
+      /** YYYY-MM-DD or YYYY-MM, for actual sales whose date is shown. */
+      soldOn: z.string().nullable(),
     }),
   ),
   marketNote: z.string(),
@@ -118,6 +120,7 @@ export interface PricePoint {
   origin: 'web' | 'ebay_page' | 'nearby';
   /** False when the figure was not in the retrieved pages. Null when unknown. */
   priceSeen: boolean | null;
+  soldOn?: string | null;
 }
 
 export interface FairValue {
