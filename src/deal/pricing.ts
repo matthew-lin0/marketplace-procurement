@@ -58,12 +58,20 @@ export function weightedQuantile(items: { value: number; weight: number }[], q: 
   return sorted[sorted.length - 1]!.value;
 }
 
+function soldOnly(items: Weighted[]): number | null {
+  const sold = items.filter((i) => i.point.kind === 'sold');
+  return sold.length > 0 ? weightedQuantile(sold, 0.5) : null;
+}
+
 export function estimateFairValue(
   prices: PricePoint[],
   condition: ConditionTier,
   newPriceUsd: number | null,
 ): FairValue | null {
-  let items = prices.filter((p) => p.priceUsd > 0).map((p) => normalize(p, condition));
+  let items = prices
+    // What a broken unit fetched says little about a working one.
+    .filter((p) => p.priceUsd > 0 && (p.condition !== 'parts' || condition === 'parts'))
+    .map((p) => normalize(p, condition));
 
   // Accessories, bundles and wrong models are the usual source of wild values.
   if (items.length >= 4) {
@@ -94,6 +102,7 @@ export function estimateFairValue(
       basis: 'market_prices',
       used: items.map((i) => i.point),
       soldCount: items.filter((i) => i.point.kind === 'sold').length,
+      soldPoint: soldOnly(items),
       weight,
     };
   }
@@ -107,6 +116,7 @@ export function estimateFairValue(
       basis: 'new_price_estimate',
       used: items.map((i) => i.point),
       soldCount: items.filter((i) => i.point.kind === 'sold').length,
+      soldPoint: soldOnly(items),
       weight: items.reduce((s, i) => s + i.weight, 0),
     };
   }

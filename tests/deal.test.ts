@@ -191,6 +191,20 @@ describe('verdict', () => {
     expect(levels.map((v) => v.level)).toEqual(['unsure', 'fair_price', 'overpriced']);
   });
 
+  it('does not call it a buy when actual sales were lower than the asking prices', () => {
+    const asking = [1500, 1500, 1600, 1600].map((p) => ({ ...price(p), kind: 'asking' as const }));
+    const v = decide(listing({ priceUsd: 900 }), assessment(), [price(700), ...asking], null, []);
+    expect(v.totalCostUsd! / v.fairValue!.point).toBeLessThan(0.88);
+    expect(v.level).toBe('fair_price');
+    expect(v.reasons.join(' ')).toMatch(/actual sales were nearer \$700/);
+  });
+
+  it('ignores what broken units sold for', () => {
+    const broken = { ...price(500), condition: 'parts' as const };
+    const v = decide(listing(), assessment(), [...market, broken], null, []);
+    expect(v.fairValue!.usedIndexes).not.toContain(6);
+  });
+
   it('says which prices it left out', () => {
     const v = decide(listing(), assessment(), [...market, price(30)], null, []);
     expect(v.fairValue!.usedIndexes).toEqual([0, 1, 2, 3, 4, 5]);

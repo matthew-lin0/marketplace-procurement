@@ -189,6 +189,18 @@ export function decide(
       );
       level = 'good_buy';
     }
+    // Asking prices can drag the estimate up. If the item has really been
+    // selling for less, this is not a bargain, whatever sellers are asking.
+    if (
+      (level === 'great_buy' || level === 'good_buy') &&
+      fair.soldPoint !== null &&
+      totalCostUsd / fair.soldPoint > LEVEL_MAX_RATIO.good_buy
+    ) {
+      level = 'fair_price';
+      reasons.push(
+        `Asking prices make it look like a bargain, but actual sales were nearer ${usd(fair.soldPoint)}.`,
+      );
+    }
     if (confidence < MIN_CONFIDENCE_FOR_EXTREMES) {
       if (level === 'great_buy') level = 'good_buy';
       if (level === 'dont_buy') level = 'overpriced';
@@ -230,10 +242,11 @@ export function decide(
       high: fair.high,
       basis: fair.basis,
       soldCount: fair.soldCount,
+      soldPoint: fair.soldPoint,
       weight: fair.weight,
       usedIndexes: prices.flatMap((p, i) => (fair.used.includes(p) ? [i] : [])),
     },
-    goodBuyBelowUsd: fair.point * LEVEL_MAX_RATIO.good_buy,
+    goodBuyBelowUsd: Math.min(fair.point, fair.soldPoint ?? Infinity) * LEVEL_MAX_RATIO.good_buy,
     resale:
       totalCostUsd === null || listing.isAuction
         ? null

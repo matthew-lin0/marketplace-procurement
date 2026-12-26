@@ -128,6 +128,8 @@ export interface FairValue {
   /** The prices that counted, after outliers were dropped. */
   used: PricePoint[];
   soldCount: number;
+  /** Middle of the actual sales alone, adjusted to this item's condition. */
+  soldPoint: number | null;
   /** Sum of evidence weights. Three good sold prices are worth 3. */
   weight: number;
 }
